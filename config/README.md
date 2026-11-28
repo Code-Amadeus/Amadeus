@@ -187,6 +187,34 @@ current user turn, not stored in conversation history. The desktop image
 button follows the backend's selected-model capability; changing the model
 in startup settings requires restarting the backend.
 
+## Anthropic (Claude) Main Chat
+
+`LLM_PROVIDER=anthropic` runs Main Chat on the official `anthropic` SDK
+(pinned 2.x, API version `2026-10-21`). The `anthropic` model group holds its
+settings; all apply on backend restart:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | empty | Secret. Also used by the ACP Claude preset; it moved here from the retired ACP credentials group and is now an ordinary persisted backend setting. The variable name is unchanged, so an existing `.env` line or saved desktop secret keeps working without migration; the backend now reads it at startup, so a changed key applies after a backend restart. |
+| `ANTHROPIC_BASE_URL` | empty | Empty means the official Anthropic endpoint. The host always passes the resolved URL, so the SDK never reads the variable on its own. |
+| `ANTHROPIC_MODEL_NAME` | `claude-sonnet-5-5` | Any Claude 4.7-generation or later model. A per-call model override wins. |
+| `ANTHROPIC_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. |
+
+Every model gets one request shape: the leading system message as top-level
+`system`, the remaining user/assistant messages in order, the caller's
+`max_tokens` and timeout, the effort setting, and top-level automatic prompt
+caching (`cache_control: {"type": "ephemeral"}`). The provider never sends
+`temperature`, `top_p`, `top_k`, `thinking`, an assistant prefill,
+`response_format`, `output_config.format`, a forced `tool_choice` or server-side
+`fallbacks`; the caller's temperature is accepted and ignored, and each model
+keeps its default thinking behaviour. JSON is requested by the prompt only:
+`json_output` adds nothing to the request, and Main Chat's coordination contract
+already states the `{"action":...,"say":...}` reply shape. The reply is the
+concatenation of the response's text blocks. Native streaming is not wired yet:
+a streaming caller receives that complete reply as one delta from the same single
+request. Image input is not supported yet; visual context takes the text-only
+notice path.
+
 ## Graphics profiles
 
 `GRAPHICS_PROFILE` is the startup owner for the shared PixiJS render budget:

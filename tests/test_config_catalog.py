@@ -262,3 +262,35 @@ def test_vn_session_defaults_remain_late_bound_with_catalog_defaults(monkeypatch
     explicit = VNPlayerRuntime._profile_defaults(state, 'base')
     assert explicit['provider'] == 'openai'
     assert explicit['model'] == 'session-model'
+
+
+def test_anthropic_group_declares_shared_key_defaults_and_effort_choices():
+    groups = catalog.configuration_groups()
+    group = groups["anthropic"]
+    assert group["desktop"] is True and group["apply"] == "backend_restart"
+    assert list(group["config"]) == [
+        "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL_NAME", "ANTHROPIC_EFFORT",
+    ]
+    key = group["config"]["ANTHROPIC_API_KEY"]
+    # One persisted backend key, shared by Main Chat and the ACP Claude preset.
+    assert key["secret"] is True and key.get("scope", "backend") == "backend"
+    assert "acp_credentials" not in groups
+    declared = [name for item in groups.values() for name in item["config"]]
+    assert declared.count("ANTHROPIC_API_KEY") == 1 and len(declared) == len(set(declared))
+    values = catalog.read_catalog_environment(EnvironmentReader({}))
+    assert values["ANTHROPIC_API_KEY"] == values["ANTHROPIC_BASE_URL"] == ""
+    assert values["ANTHROPIC_MODEL_NAME"] == "claude-sonnet-5-5"
+    assert values["ANTHROPIC_EFFORT"] == "medium"
+    assert catalog.option_values(group["config"]["ANTHROPIC_EFFORT"]) == ("low", "medium", "high", "xhigh", "max")
+    assert "anthropic" in catalog.option_values(catalog.configuration_field("LLM_PROVIDER"))
+
+
+def test_acp_credentials_keep_the_moved_anthropic_key_editable_and_secret(monkeypatch):
+    from config import settings
+
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-private-key")
+    fields = {field["key"]: field for field in system_handler._acp_credentials(settings)}
+    field = fields["ANTHROPIC_API_KEY"]
+    assert field["label"] == "Anthropic API key"
+    assert field["type"] == "secret" and field["configured"] is True and field["editable"] is True
+    assert "test-private-key" not in json.dumps(fields)

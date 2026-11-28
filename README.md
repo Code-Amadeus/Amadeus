@@ -750,6 +750,27 @@ does not use the pure-local backend selector. No profile is an automatic fallbac
 after a DeepSeek failure. The main flow is unified on Cooperative; basic and
 professional remain available. See [Chat runtime and settings migration](docs/chat-runtime-convergence.md).
 
+### Optional Anthropic (Claude) Main Chat
+
+Main Chat can run on Claude through the native Anthropic Messages API. Select
+**Anthropic (Claude)** as the default model profile (`LLM_PROVIDER=anthropic`)
+and fill the **Anthropic (Claude)** model group, then restart the backend:
+
+- `ANTHROPIC_API_KEY`: your Anthropic API key. The ACP Claude preset uses the
+  same key, so it is entered once.
+- `ANTHROPIC_BASE_URL`: optional; leave it empty for the official endpoint, or
+  set a compatible gateway.
+- `ANTHROPIC_MODEL_NAME`: free text, default `claude-sonnet-5-5`. Only Claude
+  4.7-generation and later models are supported; older models reject the
+  request shape.
+- `ANTHROPIC_EFFORT`: `low`, `medium` (default), `high`, `xhigh` or `max`;
+  higher effort gives deeper replies at more latency and cost.
+
+Main Chat asks Claude for JSON in its prompt only, so no extra configuration is
+needed. Claude receives text only: an attached image produces the standard
+"visual context unavailable" notice. See the
+[configuration guide](config/README.md#anthropic-claude-main-chat).
+
 ### Optional remote model recommendations
 
 These are recommended profiles for the current APIs. They do not change the

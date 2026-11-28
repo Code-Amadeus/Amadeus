@@ -20,11 +20,13 @@ from contextlib import ExitStack, closing
 from typing import Any, Callable, Mapping
 
 import requests
+from anthropic import Anthropic
 from openai import OpenAI
 
 from config.settings import (
     DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL_NAME,
     OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL_NAME,
+    ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL_NAME, ANTHROPIC_EFFORT,
     GEMINI_API_KEY, GEMINI_MODEL_NAME,
     AWS_BEDROCK_BEARER_TOKEN, AWS_BEDROCK_AUTH_MODE, AWS_BEDROCK_REGION,
     AWS_BEDROCK_MODEL_ID, AWS_BEDROCK_USE_INFERENCE_PROFILE,
@@ -44,6 +46,7 @@ logger = logging.getLogger(__name__)
 # ===== 运行时状态 =====
 LLM_PROVIDER: str = DEFAULT_LLM_PROVIDER
 llm_client = None
+anthropic_client = None
 gemini_model = None
 bedrock_http_client = None
 bedrock_runtime_client = None
@@ -88,7 +91,7 @@ def _openai_client_family(provider: str) -> str:
 
 def init_llm_client():
     """Initialize the appropriate LLM client based on LLM_PROVIDER."""
-    global llm_client, gemini_model, bedrock_http_client, bedrock_runtime_client
+    global llm_client, anthropic_client, gemini_model, bedrock_http_client, bedrock_runtime_client
 
     if LLM_PROVIDER in ("deepseek", "hybrid2"):
         logger.info("🚀 Initializing DeepSeek LLM client with connection pool")
@@ -129,6 +132,16 @@ def init_llm_client():
         )
         logger.info("OpenAI-compatible client initialized with connection pooling")
         return llm_client
+
+    elif LLM_PROVIDER == "anthropic":
+        logger.info("Initializing Anthropic LLM client: %s", ANTHROPIC_MODEL_NAME)
+        # Pass both host settings explicitly. Left unset, the SDK would read
+        # ANTHROPIC_BASE_URL itself, where a cleared desktop field is "".
+        anthropic_client = Anthropic(
+            api_key=ANTHROPIC_API_KEY,
+            base_url=ANTHROPIC_BASE_URL or "https://api.anthropic.com",
+        )
+        return anthropic_client
 
     elif LLM_PROVIDER == "gemini":
         logger.info("Initializing Gemini LLM client")
@@ -252,7 +265,7 @@ def remote_llm_messages_query(
     separate. ``turn_id`` only correlates logs and is never sent as an SDK option.
     """
 
-    global llm_client, gemini_model
+    global llm_client, anthropic_client, gemini_model
     query_started = time.perf_counter()
     normalized = [
         {
@@ -391,6 +404,30 @@ def remote_llm_messages_query(
         content, response_model, response_id, finish_reason = (
             _openai_response_details(response, on_text=collector, on_usage=provider_usage)
         )
+    elif selected_provider == "anthropic":
+        if anthropic_client is None:
+            anthropic_client = init_llm_client()
+        requested_model = str(model or ANTHROPIC_MODEL_NAME)
+        mark_request_started()
+        # One request shape for every supported (4.7+) model. JSON comes from
+        # the prompt; sampling and thinking stay at each model's defaults.
+        response = anthropic_client.messages.create(
+            model=requested_model,
+            system=normalized[0]["content"],
+            messages=normalized[1:],
+            max_tokens=max(1, int(max_tokens)),
+            output_config={"effort": ANTHROPIC_EFFORT},
+            cache_control={"type": "ephemeral"},
+            timeout=float(timeout),
+        )
+        content = "".join(block.text for block in response.content if block.type == "text")
+        if on_text is not None and content:
+            # Until native streaming lands, a streaming consumer receives the
+            # same request's complete reply as one delta.
+            on_text(content)
+        response_model = response.model
+        response_id = response.id
+        finish_reason = response.stop_reason
     elif selected_provider == "gemini":
         if gemini_model is None:
             gemini_model = init_llm_client()

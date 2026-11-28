@@ -533,7 +533,8 @@ def _model_role_configuration(settings: Any) -> list[dict[str, Any]]:
 def _acp_credentials(settings: Any) -> list[dict[str, Any]]:
 
     return [
-        _catalog_field("ANTHROPIC_API_KEY", settings),
+        # Both keys are shared with their Main Chat model group.
+        {**_catalog_field("ANTHROPIC_API_KEY", settings), "label": "Anthropic API key"},
         {**_catalog_field("DEEPSEEK_API_KEY", settings), "label": "DeepSeek API key"},
     ]
 

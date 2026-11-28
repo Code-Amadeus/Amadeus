@@ -655,6 +655,23 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 任何 profile 都不会在 DeepSeek 失败后自动接管。
 主流程已统一为 Cooperative，保留 basic/professional，见[运行时与配置迁移说明](docs/chat-runtime-convergence.md)。
 
+### 可选 Anthropic (Claude) 主 Chat
+
+主 Chat 可以通过原生 Anthropic Messages API 运行在 Claude 上。把默认模型配置
+选为 **Anthropic (Claude)**（`LLM_PROVIDER=anthropic`），填写
+**Anthropic (Claude)** 模型分组，然后重启后端：
+
+- `ANTHROPIC_API_KEY`：Anthropic API 密钥。ACP Claude 预设共用同一个密钥，只需填写一次。
+- `ANTHROPIC_BASE_URL`：可选；留空使用官方端点，也可以填写兼容网关。
+- `ANTHROPIC_MODEL_NAME`：自由填写，默认 `claude-sonnet-5-5`。只支持 Claude 4.7
+  代及之后的模型；更早的模型会拒绝这一请求形状。
+- `ANTHROPIC_EFFORT`：`low`、`medium`（默认）、`high`、`xhigh` 或 `max`；
+  强度越高，回复越深入，延迟和费用也越高。
+
+主 Chat 只在提示词中要求 Claude 返回 JSON，无需额外配置。Claude 只接收文本：
+附加图片时会得到标准的“视觉上下文不可用”提示。详见
+[配置说明](config/README.md#anthropic-claude-main-chat)。
+
 ### 可选远程模型建议
 
 下表是面向当前 API 的推荐 profile，不改变上述角色分工，也不会在端点

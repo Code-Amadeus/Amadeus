@@ -659,6 +659,73 @@ export const catalogGroups: CatalogGroup[] = [
     "apply": "backend_restart"
   },
   {
+    "id": "anthropic",
+    "title": {
+      "en-US": "Anthropic (Claude)",
+      "zh-CN": "Anthropic (Claude)"
+    },
+    "description": {
+      "en-US": "Native Anthropic Messages API for Main Chat. Supports Claude 4.7-generation and later models. The API key is shared with the ACP Claude preset.",
+      "zh-CN": "主聊天使用的原生 Anthropic Messages API。支持 Claude 4.7 代及之后的模型。API 密钥与 ACP Claude 预设共用。"
+    },
+    "desktop": true,
+    "config": {
+      "ANTHROPIC_API_KEY": {
+        "type": "string",
+        "title": {
+          "en-US": "API key",
+          "zh-CN": "API 密钥"
+        },
+        "secret": true,
+        "example_active": false
+      },
+      "ANTHROPIC_BASE_URL": {
+        "type": "url",
+        "title": {
+          "en-US": "Base URL",
+          "zh-CN": "基础 URL"
+        },
+        "description": {
+          "en-US": "Leave empty for the official Anthropic endpoint.",
+          "zh-CN": "留空则使用 Anthropic 官方端点。"
+        },
+        "default": "",
+        "schemes": [
+          "http",
+          "https"
+        ],
+        "allow_empty": true,
+        "example_active": false
+      },
+      "ANTHROPIC_MODEL_NAME": {
+        "type": "string",
+        "title": {
+          "en-US": "Model",
+          "zh-CN": "模型"
+        },
+        "default": "claude-sonnet-5-5",
+        "example_active": true
+      },
+      "ANTHROPIC_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Effort",
+          "zh-CN": "推理强度"
+        },
+        "default": "medium",
+        "options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "example_active": true
+      }
+    },
+    "apply": "backend_restart"
+  },
+  {
     "id": "bedrock",
     "title": {
       "en-US": "AWS Bedrock",
@@ -1262,6 +1329,13 @@ export const catalogGroups: CatalogGroup[] = [
             }
           },
           {
+            "value": "anthropic",
+            "label": {
+              "en-US": "Anthropic (Claude)",
+              "zh-CN": "Anthropic (Claude)"
+            }
+          },
+          {
             "value": "gemini",
             "label": {
               "en-US": "Gemini",
@@ -1307,33 +1381,6 @@ export const catalogGroups: CatalogGroup[] = [
         "example_active": true
       }
     }
-  },
-  {
-    "id": "acp_credentials",
-    "title": {
-      "en-US": "ACP credentials",
-      "zh-CN": "ACP 凭据"
-    },
-    "description": {
-      "en-US": "Credentials for explicitly configured ACP agents.",
-      "zh-CN": "供已明确配置的 ACP 代理使用的凭据。"
-    },
-    "desktop": true,
-    "config": {
-      "ANTHROPIC_API_KEY": {
-        "type": "string",
-        "title": {
-          "en-US": "Anthropic API key",
-          "zh-CN": "Anthropic API 密钥"
-        },
-        "secret": true,
-        "scope": "session",
-        "example_active": false
-      }
-    },
-    "section": "providers",
-    "order": 12,
-    "apply": "backend_restart"
   },
   {
     "id": "codex",

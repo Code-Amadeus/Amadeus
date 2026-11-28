@@ -41,3 +41,14 @@ def test_invalid_local_type_cannot_partially_change_provider():
     with pytest.raises(ValueError, match="unsupported local LLM type"):
         client.configure(llm_provider="local", local_llm_type="invalid")
     assert (client.LLM_PROVIDER, settings.LLM_PROVIDER, client.LOCAL_LLM_TYPE) == before
+
+
+def test_anthropic_selection_reaches_readers_and_leaves_openai_family_clients(monkeypatch):
+    stale = object()
+    monkeypatch.setattr(client, "llm_client", stale)
+    monkeypatch.setattr(client, "anthropic_client", None)
+    client.configure(llm_provider="deepseek")
+    client.configure(llm_provider="anthropic")
+    assert client.LLM_PROVIDER == settings.LLM_PROVIDER == work_observer_llm._provider() == "anthropic"
+    # Anthropic owns its own SDK client; the previous service's client is dropped.
+    assert client.llm_client is None and client.anthropic_client is None

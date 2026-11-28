@@ -50,3 +50,30 @@ def test_bedrock_logs_routing_facts_and_configured_not_effective_cache_ttl(monke
     assert "configured_ttl_seconds=3600" in caplog.text
     assert "does not send cache controls" in caplog.text
     assert "synthetic-secret" not in caplog.text
+
+
+@pytest.mark.parametrize("base_url", ["", "https://gateway.invalid/anthropic"])
+def test_anthropic_initialization_uses_host_settings_and_logs_no_secret(monkeypatch, caplog, base_url):
+    from llm import client
+    built = []
+    sdk = object()
+
+    def construct(**kwargs):
+        built.append(kwargs)
+        return sdk
+
+    # A cleared desktop field reaches the process as an empty variable; the
+    # SDK must not read it, or any other credential source, on its own.
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
+    for key, value in {
+        "LLM_PROVIDER": "anthropic", "Anthropic": construct, "anthropic_client": None,
+        "ANTHROPIC_API_KEY": "synthetic-secret", "ANTHROPIC_BASE_URL": base_url,
+        "ANTHROPIC_MODEL_NAME": "synthetic-model",
+    }.items():
+        monkeypatch.setattr(client, key, value)
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
+    assert client.init_llm_client() is sdk
+    assert client.anthropic_client is sdk
+    assert built == [{"api_key": "synthetic-secret", "base_url": base_url or "https://api.anthropic.com"}]
+    assert "synthetic-model" in caplog.text
+    assert "synthetic-secret" not in caplog.text and "gateway.invalid" not in caplog.text

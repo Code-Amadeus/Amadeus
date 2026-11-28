@@ -34,6 +34,17 @@ def _local_metadata(url, **kwargs):
     return SimpleNamespace(raise_for_status=lambda: None, json=lambda: data)
 
 
+def _anthropic_sdk(calls, text="SET", blocks=None):
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(
+            content=blocks if blocks is not None else [SimpleNamespace(type="text", text=text)],
+            model="claude-response-model", id="msg_synthetic", stop_reason="end_turn",
+        )
+
+    return SimpleNamespace(messages=SimpleNamespace(create=create))
+
+
 def test_provider_change_drops_an_incompatible_openai_sdk_client() -> None:
     from llm import client
 
@@ -166,7 +177,7 @@ def test_original_hybrid_uses_bedrock_for_one_coherent_role_reply() -> None:
 
 
 @pytest.mark.parametrize("provider", [
-    "deepseek", "openai", "gemini", "bedrock", "local", "hybrid", "hybrid2", "hybrid3",
+    "deepseek", "openai", "anthropic", "gemini", "bedrock", "local", "hybrid", "hybrid2", "hybrid3",
 ])
 def test_focus_validator_system_reaches_backend_and_plain_set_is_recognized(provider):
     from llm import client
@@ -201,6 +212,7 @@ def test_focus_validator_system_reaches_backend_and_plain_set_is_recognized(prov
         patch.object(client, "init_llm_client", return_value=None),
         patch.object(client, "llm_client", SimpleNamespace(
             chat=SimpleNamespace(completions=SimpleNamespace(create=create)))),
+        patch.object(client, "anthropic_client", _anthropic_sdk(calls)),
         patch.object(client, "gemini_model", object()),
         patch.object(client, "generate_gemini_text", side_effect=generate),
         patch.object(client, "AWS_BEDROCK_AUTH_MODE", "boto3"),
@@ -220,6 +232,13 @@ def test_focus_validator_system_reaches_backend_and_plain_set_is_recognized(prov
         assert request["config"]["temperature"] == 0.0
         assert request["config"]["max_output_tokens"] >= 900
         assert "response_mime_type" not in request["config"]
+    elif provider == "anthropic":
+        system = request["system"]
+        assert [message["role"] for message in request["messages"]] == ["user"]
+        payload = request["messages"][0]["content"]
+        assert "temperature" not in request and "response_format" not in request
+        assert request["max_tokens"] >= 900
+        assert request["timeout"] == 10.0
     else:
         transport = json.loads(request["body"]) if provider in {"bedrock", "hybrid"} else (
             request["json"] if provider == "local" else request)
@@ -377,13 +396,25 @@ def test_gemini_image_uses_sdk_encoding_and_preserves_conversation_roles():
     assert decoded.getpixel((0, 0)) == (255, 0, 0)
 
 
-@pytest.mark.parametrize("provider", ["bedrock", "hybrid", "local"])
+@pytest.mark.parametrize("provider", ["bedrock", "hybrid", "local", "anthropic"])
 def test_text_only_transport_explains_visual_limit_without_rejecting_chat(provider):
     from llm import client
     from llm.visual_context import visual_notice_text
 
     visual = _visual_context()
     messages = copy.deepcopy(MESSAGES)
+    notice = {"role": "user", "content": visual_notice_text("Current fact", visual, supported=False)}
+    if provider == "anthropic":
+        calls = []
+        with patch.object(client, "LLM_PROVIDER", provider), patch.object(
+            client, "anthropic_client", _anthropic_sdk(calls, '{"say":"ok","action":null}'),
+        ):
+            reply = client.remote_llm_messages_query(messages, visual_context=visual)
+        assert reply == '{"say":"ok","action":null}'
+        assert messages == MESSAGES
+        assert calls[0]["system"] == MESSAGES[0]["content"]
+        assert calls[0]["messages"] == [notice]
+        return
     transport = "_local_messages_query" if provider == "local" else "_bedrock_messages_query"
     with patch.object(client, "LLM_PROVIDER", provider), patch.object(
         client, transport, return_value='{"say":"ok","action":null}',
@@ -392,13 +423,10 @@ def test_text_only_transport_explains_visual_limit_without_rejecting_chat(provid
 
     assert reply == '{"say":"ok","action":null}'
     assert messages == MESSAGES
-    assert query.call_args.args[0] == [MESSAGES[0], {
-        "role": "user",
-        "content": visual_notice_text("Current fact", visual, supported=False),
-    }]
+    assert query.call_args.args[0] == [MESSAGES[0], notice]
 
 
-@pytest.mark.parametrize("provider", ["openai", "hybrid3", "gemini", "deepseek", "hybrid2"])
+@pytest.mark.parametrize("provider", ["openai", "hybrid3", "gemini", "deepseek", "hybrid2", "anthropic"])
 def test_multimodal_capture_failure_uses_existing_error_notice(provider):
     from llm import client
     from llm.visual_context import visual_notice_text
@@ -423,6 +451,7 @@ def test_multimodal_capture_failure_uses_existing_error_notice(provider):
         stack.enter_context(patch.object(client, "llm_client", SimpleNamespace(
             chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
         ))
+        stack.enter_context(patch.object(client, "anthropic_client", _anthropic_sdk(calls, "{}")))
         client.remote_llm_messages_query(MESSAGES, visual_context=visual)
 
     if provider == "gemini":
@@ -725,3 +754,73 @@ def test_completed_presentation_is_one_native_text_request(provider):
         assert "response_mime_type" not in calls[0]["config"]
     if provider == "local":
         assert "format" not in calls[0]["json"]
+
+
+@pytest.mark.parametrize("json_output", [True, False])
+@pytest.mark.parametrize("model", [None, "claude-override"])
+def test_anthropic_query_sends_one_request_shape_and_joins_text_blocks(json_output, model):
+    from llm import client
+
+    messages = MESSAGES[:1] + [
+        {"role": "user", "content": "Earlier question"},
+        {"role": "assistant", "content": "Earlier reply"},
+        MESSAGES[1],
+    ]
+    original = copy.deepcopy(messages)
+    calls = []
+    blocks = [
+        SimpleNamespace(type="thinking", thinking=""),
+        SimpleNamespace(type="text", text='{"say":"ok",'),
+        SimpleNamespace(type="text", text='"action":null}'),
+    ]
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_MODEL_NAME", "claude-setting"),
+        patch.object(client, "ANTHROPIC_EFFORT", "high"),
+        patch.object(client, "anthropic_client", _anthropic_sdk(calls, blocks=blocks)),
+    ):
+        reply = client.remote_llm_messages_query(
+            messages, temperature=0.7, max_tokens=321, timeout=12.5,
+            model=model, json_output=json_output,
+        )
+
+    assert reply == '{"say":"ok","action":null}'
+    assert messages == original
+    # Exact equality: no sampling, thinking, format, tool_choice or fallbacks
+    # field, and json_output adds nothing; JSON is requested by the prompt.
+    assert calls == [{
+        "model": model or "claude-setting",
+        "system": "Return JSON.",
+        "messages": original[1:],
+        "max_tokens": 321,
+        "output_config": {"effort": "high"},
+        "cache_control": {"type": "ephemeral"},
+        "timeout": 12.5,
+    }]
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError])
+def test_anthropic_streaming_consumer_gets_the_one_reply_as_one_delta(failure):
+    from llm import client
+
+    calls = []
+    delivered = []
+
+    def consume(text):
+        delivered.append(text)
+        if failure is not None:
+            raise failure("consumer stopped")
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "anthropic_client", _anthropic_sdk(calls, '{"say":"ok","action":null}')),
+    ):
+        if failure is None:
+            reply = client.remote_llm_messages_query(MESSAGES, on_text=consume)
+            assert reply == '{"say":"ok","action":null}'
+        else:
+            with pytest.raises(failure):
+                client.remote_llm_messages_query(MESSAGES, on_text=consume)
+
+    assert len(calls) == 1 and "stream" not in calls[0]
+    assert delivered == ['{"say":"ok","action":null}']
