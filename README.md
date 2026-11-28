@@ -18,7 +18,7 @@
   <a href="#linux"><img src="https://img.shields.io/badge/Linux-verified-444449?labelColor=191a1d" alt="Linux — verified on real hardware"/></a>
 </p>
 
-<p><strong>English</strong> · <a href="./README_ZH.md">简体中文</a></p>
+<p><strong>English</strong> · <a href="./README_ZH.md">简体中文</a> · <a href="./README_TR.md">Türkçe</a></p>
 
 <p>
   <sub><strong>Local models:</strong> <a href="./docs/install_profiles.md">NVIDIA CUDA cu124</a> &nbsp;·&nbsp; <a href="./tools/rocm_sidecar/README.md">AMD ROCm / Windows (experimental)</a> &nbsp;·&nbsp; <a href="./docs/torch27_candidates.md">Apple MPS</a></sub>
