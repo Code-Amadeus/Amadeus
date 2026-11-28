@@ -18,7 +18,7 @@
   <a href="#linux"><img src="https://img.shields.io/badge/Linux-verified-444449?labelColor=191a1d" alt="Linux — 已实机跑通"/></a>
 </p>
 
-<p><a href="./README.md">English</a> · <strong>简体中文</strong></p>
+<p><a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="./README_TR.md">Türkçe</a></p>
 
 <p>
   <sub><strong>本地模型:</strong> <a href="./docs/install_profiles.md">NVIDIA CUDA cu124</a> &nbsp;·&nbsp; <a href="./tools/rocm_sidecar/README.md">AMD ROCm / Windows (实验性)</a> &nbsp;·&nbsp; <a href="./docs/torch27_candidates.md">Apple MPS</a></sub>
