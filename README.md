@@ -779,6 +779,16 @@ If Claude refuses a request, the turn fails visibly with an error naming the
 refusal category, which is also written to the log. Amadeus does not retry the
 request or switch to a fallback model.
 
+Claude serves Main Chat only. The auxiliary roles (Work observer, AUIP
+narration, AUIP action decision, Browser branch planner, VN companion, VN speech
+and subtitle translation, and the subtitle translator) still call DeepSeek or an
+OpenAI-compatible endpoint. Left on inherit, AUIP narration and action decisions
+switch themselves off; the Work observer falls back to DeepSeek when its key is
+set and the Browser branch planner to DeepSeek, then OpenAI, whichever has a key,
+else both use rules; the VN and subtitle roles default to DeepSeek. Enter `DEEPSEEK_API_KEY` and set each role's
+**Provider override** (or **Model connection**) to **DeepSeek**; see
+[auxiliary roles with Anthropic](config/README.md#auxiliary-roles-with-anthropic-main-chat).
+
 ### Optional remote model recommendations
 
 These are recommended profiles for the current APIs. They do not change the

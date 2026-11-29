@@ -245,6 +245,32 @@ is configured, never its value. The connection is text-only: chat image support
 reports false, and the scene capability view marks visual context as a
 text-only model.
 
+### Auxiliary roles with Anthropic Main Chat
+
+The auxiliary roles keep their own OpenAI-SDK clients and call only DeepSeek or
+an OpenAI-compatible endpoint; none of them calls Claude. With
+`LLM_PROVIDER=anthropic` and the role's provider setting left empty, each role
+behaves as follows:
+
+| Role (desktop group) | Setting | Behaviour with no override |
+|---|---|---|
+| Work observer | `WORK_OBSERVER_PROVIDER` | Inherits `anthropic`, which it cannot call. It uses DeepSeek whenever `DEEPSEEK_API_KEY` is set; otherwise its model call is skipped and Work progress uses the deterministic observer decision. An OpenAI key alone is not used. |
+| AUIP narration | `AUIP_NARRATION_PROVIDER` | Inherits the Work observer setting, then Main Chat, so it resolves to `anthropic` and gates itself off, even with a DeepSeek key. Startup logs `AUIP narration requested but no configured narration model is available` and no application outcome is narrated. |
+| AUIP action decision (B2) | `AUIP_ACTION_PROVIDER` | Inherits the AUIP narration provider and gates itself off the same way. The B2 role model, Participant and role authorizer are all unavailable: startup logs `b2_role_model_unavailable`, application actions stay blocked, and Delegate mode is refused. |
+| Browser branch planner | `BROWSER_BRANCH_PROVIDER` | Falls back to DeepSeek when `DEEPSEEK_API_KEY` is set, otherwise to OpenAI-compatible when `OPENAI_API_KEY` is set. With neither key the model call is skipped and the deterministic branch fallback runs. |
+| VN companion (VN Player client) | `VN_LLM_PROVIDER` | Does not read Main Chat; defaults to DeepSeek. Without a DeepSeek key, VN model calls fail with `deepseek API key is not configured` and base-pack reactions report `model_unavailable`. |
+| VN speech translation (VN TTS bridge) | `VN_TTS_TRANSLATE_PROVIDER` | Does not read Main Chat; empty means DeepSeek. Without a DeepSeek key the bridge job fails, so a reaction that needs Chinese-to-Japanese translation is not spoken. |
+| VN subtitle translation (VN TTS bridge) | `VN_SUBTITLE_TRANSLATE_PROVIDER` | Does not read Main Chat; empty means DeepSeek. Without a DeepSeek key the line is marked failed and shows no Chinese subtitle. |
+| Wallpaper and Chat subtitle translator | `AMADEUS_SUBTITLE_TRANSLATE_PROVIDER` (`.env` only) | Does not read Main Chat; `auto` (default) tries DeepSeek, Gemini, then OpenAI-compatible, in that order, among those with a key set. With no key the translation is empty and no subtitle appears. |
+
+Recommended setup: enter `DEEPSEEK_API_KEY`, then set **Provider override** to
+**DeepSeek** for Work observer, AUIP narration, AUIP action decision and Browser
+branch planner, and keep **Model connection** on **DeepSeek** for VN companion,
+VN speech translation and VN subtitle translation. For the subtitle translator,
+set `AMADEUS_SUBTITLE_TRANSLATE_PROVIDER=deepseek` in `.env`. An
+OpenAI-compatible connection with `OPENAI_API_KEY` works the same way. Changes
+apply on backend restart.
+
 ## Graphics profiles
 
 `GRAPHICS_PROFILE` is the startup owner for the shared PixiJS render budget:
