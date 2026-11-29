@@ -421,13 +421,19 @@ def remote_llm_messages_query(
         mark_request_started()
         # One request shape for every supported (4.7+) model. JSON comes from
         # the prompt; sampling and thinking stay at each model's defaults.
+        # The cache breakpoint sits on the system prompt, the prefix repeated
+        # every turn. Main Chat's last message carries the whole per-turn frame,
+        # so an automatic breakpoint there would be written and never read.
         request = dict(
             model=requested_model,
-            system=normalized[0]["content"],
+            system=[{
+                "type": "text",
+                "text": normalized[0]["content"],
+                "cache_control": {"type": "ephemeral"},
+            }],
             messages=normalized[1:],
             max_tokens=max(1, int(max_tokens)),
             output_config={"effort": ANTHROPIC_EFFORT},
-            cache_control={"type": "ephemeral"},
             timeout=float(timeout),
         )
         stop_details = None

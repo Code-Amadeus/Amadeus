@@ -201,9 +201,13 @@ settings; all apply on backend restart:
 | `ANTHROPIC_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. |
 
 Every model gets one request shape: the leading system message as top-level
-`system`, the remaining user/assistant messages in order, the caller's
-`max_tokens` and timeout, the effort setting, and top-level automatic prompt
-caching (`cache_control: {"type": "ephemeral"}`). The provider never sends
+`system`, sent as one text block that carries the prompt-cache breakpoint
+(`cache_control: {"type": "ephemeral"}`), the remaining user/assistant messages
+in order, the caller's `max_tokens` and timeout, and the effort setting. The
+breakpoint sits on the system prompt because it is the prefix every turn
+repeats; Main Chat's last message carries the whole per-turn frame, history
+included, so a breakpoint there (top-level automatic caching) would be written
+on every turn and never read. The provider never sends
 `temperature`, `top_p`, `top_k`, `thinking`, an assistant prefill,
 `response_format`, `output_config.format`, a forced `tool_choice` or server-side
 `fallbacks`; the caller's temperature is accepted and ignored, and each model
@@ -233,9 +237,9 @@ are unknown. Usage comes from the message on the non-streaming path and from
 `message_start` plus the cumulative `message_delta` on the streaming path;
 missing or malformed counts produce no `usage` event. A refused request still
 reports its usage before the turn fails with `ModelRefusalError`. A repeated turn should show
-non-zero cached input tokens once the shared prefix passes the model's minimum
-cacheable length; zero on a repeat means the system prompt or history changed
-between turns.
+non-zero cached input tokens once the system prompt passes the model's minimum
+cacheable length; zero on a repeat within the cache lifetime (five minutes)
+means the system prompt changed between turns.
 
 The settings and status surfaces list the Anthropic connection beside the other
 remote providers: it is configured when `ANTHROPIC_API_KEY` is set and active

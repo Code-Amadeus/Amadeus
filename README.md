@@ -766,7 +766,8 @@ and fill the **Anthropic (Claude)** model group, then restart the backend:
 - `ANTHROPIC_EFFORT`: `low`, `medium` (default), `high`, `xhigh` or `max`;
   higher effort gives deeper replies at more latency and cost.
 
-Prompt caching of the persona and history is on by default. A repeated turn
+Prompt caching of the system prompt (persona and coordination contract) is on
+by default; the per-turn frame, history included, is not cached. A repeated turn
 should report cache-read tokens as cached input tokens to a usage observer; see
 the configuration guide for the usage mapping.
 

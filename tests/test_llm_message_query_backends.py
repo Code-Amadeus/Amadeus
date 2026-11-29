@@ -235,7 +235,8 @@ def test_focus_validator_system_reaches_backend_and_plain_set_is_recognized(prov
         assert request["config"]["max_output_tokens"] >= 900
         assert "response_mime_type" not in request["config"]
     elif provider == "anthropic":
-        system = request["system"]
+        [system_block] = request["system"]
+        system = system_block["text"]
         assert [message["role"] for message in request["messages"]] == ["user"]
         payload = request["messages"][0]["content"]
         assert "temperature" not in request and "response_format" not in request
@@ -414,7 +415,7 @@ def test_text_only_transport_explains_visual_limit_without_rejecting_chat(provid
             reply = client.remote_llm_messages_query(messages, visual_context=visual)
         assert reply == '{"say":"ok","action":null}'
         assert messages == MESSAGES
-        assert calls[0]["system"] == MESSAGES[0]["content"]
+        assert [block["text"] for block in calls[0]["system"]] == [MESSAGES[0]["content"]]
         assert calls[0]["messages"] == [notice]
         return
     transport = "_local_messages_query" if provider == "local" else "_bedrock_messages_query"
@@ -828,11 +829,12 @@ def test_anthropic_query_sends_one_request_shape_and_joins_text_blocks(json_outp
     # field, and json_output adds nothing; JSON is requested by the prompt.
     assert calls == [{
         "model": model or "claude-setting",
-        "system": "Return JSON.",
+        # The cache breakpoint sits on the system prompt: Main Chat's last
+        # message carries a per-turn frame, so a breakpoint there never reads.
+        "system": [{"type": "text", "text": "Return JSON.", "cache_control": {"type": "ephemeral"}}],
         "messages": original[1:],
         "max_tokens": 321,
         "output_config": {"effort": "high"},
-        "cache_control": {"type": "ephemeral"},
         "timeout": 12.5,
     }]
 
