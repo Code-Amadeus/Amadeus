@@ -678,13 +678,9 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 如果 Claude 拒绝某个请求，这一轮会明确失败，错误中写明拒绝类别，日志中也会记录该类别。
 Amadeus 不会重试请求，也不会改用备用模型。
 
-Claude 只承担主 Chat。辅助角色（工作观察器、AUIP 叙述、AUIP 动作决策、浏览器分支规划器、
-VN 伴侣、VN 语音翻译、VN 字幕翻译，以及字幕翻译器）仍然调用 DeepSeek 或 OpenAI 兼容端点。
-保持继承时，AUIP 叙述和动作决策会自行关闭；工作观察器在设置了 DeepSeek 密钥时回退到
-DeepSeek，浏览器分支规划器回退到已设置密钥的 DeepSeek 或 OpenAI，否则两者都退回规则路径；
-VN 与字幕角色默认使用 DeepSeek。
-请填写 `DEEPSEEK_API_KEY`，并把每个角色的 **服务提供方覆盖**（或 **模型连接**）设为
-**DeepSeek**；详见[Anthropic 下的辅助角色](config/README.md#auxiliary-roles-with-anthropic-main-chat)。
+Claude 只承担主 Chat，辅助角色不会调用它。请填写 `DEEPSEEK_API_KEY`，并把每个辅助角色的
+**服务提供方覆盖**（或 **模型连接**）设为 **DeepSeek**；未设置时各角色的行为见
+[Anthropic 下的辅助角色](config/README.md#auxiliary-roles-with-anthropic-main-chat)。
 
 ### 可选远程模型建议
 

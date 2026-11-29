@@ -902,7 +902,11 @@ def _refusal_details(category):
 
 
 def _assert_refusal_logged_privately(caplog, category):
-    logged = [record.getMessage() for record in caplog.records if "refus" in record.getMessage()]
+    from llm import client
+
+    # The refusal is the one warning the client logs for the request.
+    logged = [record.getMessage() for record in caplog.records
+              if record.name == client.__name__ and record.levelno >= logging.WARNING]
     assert len(logged) == 1
     assert "anthropic" in logged[0] and str(category) in logged[0]
     for private in ("synthetic-secret", "Current fact", "Return JSON.", "partial reply",

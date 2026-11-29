@@ -332,8 +332,8 @@ def remote_llm_messages_query(
         except Exception:
             logger.debug("role usage observation failed")
 
-    def on_provider_usage(raw, read=token_usage):
-        usage = read(raw)
+    def on_provider_usage(raw):
+        usage = token_usage(raw)
         if usage is not None:
             observe_usage("usage", usage)
 
@@ -433,8 +433,9 @@ def remote_llm_messages_query(
         stop_details = None
         if on_text is None:
             response = anthropic_client.messages.create(**request)
-            if provider_usage is not None:
-                provider_usage(getattr(response, "usage", None), anthropic_token_usage)
+            if usage_observer is not None and (
+                    usage := anthropic_token_usage(getattr(response, "usage", None))) is not None:
+                observe_usage("usage", usage)
             content = "".join(block.text for block in response.content if block.type == "text")
             response_model = response.model
             response_id = response.id
@@ -455,11 +456,11 @@ def remote_llm_messages_query(
                 elif event.type == "message_delta":
                     finish_reason = event.delta.stop_reason
                     stop_details = event.delta.stop_details
-                    if provider_usage is not None:
-                        # Input counts arrive with message_start; message_delta
-                        # carries cumulative counts that override them.
-                        provider_usage(getattr(event, "usage", None),
-                                       lambda delta: anthropic_token_usage(start_usage, delta))
+                    # Input counts arrive with message_start; message_delta
+                    # carries cumulative counts that override them.
+                    if usage_observer is not None and (usage := anthropic_token_usage(
+                            start_usage, getattr(event, "usage", None))) is not None:
+                        observe_usage("usage", usage)
                 elif event.type == "content_block_delta" and event.delta.type == "text_delta":
                     return event.delta.text
                 return ""

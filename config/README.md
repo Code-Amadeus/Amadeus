@@ -216,9 +216,8 @@ non-text deltas are skipped. Image input is not supported yet; visual context
 takes the text-only notice path.
 
 When Claude declines a request (`stop_reason: "refusal"`), the turn fails with a
-`ModelRefusalError` that names the provider and the refusal category from
-`stop_details` (`cyber`, `bio`, `frontier_llm`, `reasoning_extraction`,
-`general_harms`, or none). Nothing is retried and no fallback model is used. On
+`ModelRefusalError` that names the provider and the refusal category, taken
+as-is from the API's `stop_details` (it may be null). Nothing is retried and no fallback model is used. On
 a streaming request the error is raised once the stream has ended and been
 closed; text already delivered stays delivered. The log records one warning
 with the provider and category only, never the message content, the refusal
