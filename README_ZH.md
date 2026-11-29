@@ -686,6 +686,7 @@ Amadeus 不会重试请求，也不会改用备用模型。
 | 职责 | 推荐 profile | 当前边界 |
 |---|---|---|
 | 主 Chat API | DeepSeek-V4-Flash-0731：`DEEPSEEK_BASE_URL=https://api.deepseek.com`，`DEEPSEEK_MODEL_NAME=deepseek-v4-flash` | `deepseek-v4-flash` 是稳定 API alias，当前指向 0731 版本；不把日期写进运行时 model id。 |
+| 主 Chat API（Claude，可选） | Anthropic (Claude)：`LLM_PROVIDER=anthropic`，`ANTHROPIC_MODEL_NAME=claude-sonnet-5-5` | 仅文本：设置和状态页显示连接是否已配置、是否在用，并标明不支持图像；附加图片时得到“视觉上下文不可用”提示。只支持 Claude 4.7 代及之后的模型。 |
 | 远程语音合成 TTS | 推荐 **Fish Audio S2.1**：`TTS_BACKEND=fish_audio`、`FISH_TTS_MODEL=s2.1-pro-free`；Kurisu 音色：`FISH_TTS_REFERENCE_ID=b450b19370434173b121446057622e9b` | WebSocket 双向流式 API；本地分句片段按 `text → flush` 发送，音频逐块接收。主 Chat 保留现有分句调度；不直接发送原始 LLM token。 |
 | 多模态 / Vision | 优先 `gemini-3.7-flash`；需要较保守的兼容 profile 时可用 `gemini-3.5-flash` | 当前由 Host 内部 visual-context 链负责图像采集，图像发送仍跟随主 Chat provider；独立 Gemini Vision API 路由尚未实现，也不代表恢复旧 Gemini Live sidecar。 |
 | Work 执行 Provider | 日常任务默认 Pi；复杂开发使用 Codex App Server | 桌面安装已包含固定版本的 Pi 运行时，仍需[配置模型凭据](docs/pi-rpc-provider.md)。OpenClaw 保留为可显式选择的 Provider，Browser 保留受管页面操作。 |

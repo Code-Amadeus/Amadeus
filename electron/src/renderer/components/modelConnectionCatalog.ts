@@ -38,7 +38,7 @@ export function buildRemoteModelConnectionCatalog(
   const activeConnections = new Set(({
     hybrid: ['bedrock'], hybrid2: ['deepseek'], hybrid3: ['openai'],
   } as Record<string, string[]>)[activeProvider] || [activeProvider])
-  return ['deepseek', 'openai', 'gemini', 'bedrock'].map(id => {
+  return ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock'].map(id => {
     const group = catalogConfiguration(id, snapshot)
     const configured = group.fields.filter(field => field.type === 'secret').every(field => field.configured)
     const active = activeConnections.has(id)

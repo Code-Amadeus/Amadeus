@@ -238,6 +238,13 @@ non-zero cached input tokens once the shared prefix passes the model's minimum
 cacheable length; zero on a repeat means the system prompt or history changed
 between turns.
 
+The settings and status surfaces list the Anthropic connection beside the other
+remote providers: it is configured when `ANTHROPIC_API_KEY` is set and active
+when `LLM_PROVIDER=anthropic`. The status payload carries only whether the key
+is configured, never its value. The connection is text-only: chat image support
+reports false, and the scene capability view marks visual context as a
+text-only model.
+
 ## Graphics profiles
 
 `GRAPHICS_PROFILE` is the startup owner for the shared PixiJS render budget:

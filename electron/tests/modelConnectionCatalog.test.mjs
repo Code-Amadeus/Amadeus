@@ -6,7 +6,7 @@ const { projectStartupFields } = loadTypeScript(new URL('../src/shared/startupSe
 
 test('remote model services remain discoverable before credentials exist', () => {
   const groups = exports.buildRemoteModelConnectionCatalog('deepseek', null)
-  assert.deepEqual(groups.map(group => group.id), ['deepseek', 'openai', 'gemini', 'bedrock'])
+  assert.deepEqual(groups.map(group => group.id), ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock'])
   assert.equal(groups.find(group => group.id === 'deepseek').active, true)
   assert.equal(groups.find(group => group.id === 'deepseek').configured, false)
   assert.equal(groups.find(group => group.id === 'deepseek').status, 'Needs setup')
@@ -23,6 +23,22 @@ test('desktop credential state changes status without changing the provider cata
   assert.equal(openai.active, true)
   assert.equal(openai.configured, true)
   assert.equal(openai.fields.find(item => item.key === 'OPENAI_BASE_URL').value, 'https://example.invalid/v1')
+})
+
+test('the Anthropic connection is configured by its key and active only when selected', () => {
+  const unset = exports.buildRemoteModelConnectionCatalog('anthropic', null).find(group => group.id === 'anthropic')
+  assert.equal(unset.label, 'Anthropic (Claude)')
+  assert.equal(unset.active, true)
+  assert.equal(unset.configured, false)
+  assert.equal(unset.status, 'Needs setup')
+  assert.ok(['ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL_NAME', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_EFFORT']
+    .every(key => unset.fields.some(field => field.key === key)))
+  const saved = exports.buildRemoteModelConnectionCatalog('deepseek', {
+    values: {}, secrets: { ANTHROPIC_API_KEY: { configured: true } },
+  }).find(group => group.id === 'anthropic')
+  assert.equal(saved.active, false)
+  assert.equal(saved.configured, true)
+  assert.equal(saved.status, 'Credential saved')
 })
 
 test('local, hybrid and RAG entries remain discoverable while the backend is offline', () => {

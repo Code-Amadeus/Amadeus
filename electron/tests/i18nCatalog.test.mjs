@@ -85,7 +85,7 @@ test('capability projection text has a translated entry in every configuration',
     id, configured, status_ok: configured, fields: Object.entries(fields).map(([key, value]) => ({ key, value })), ...extra,
   })
   const snapshots = [{}]
-  for (const llm of ['deepseek', 'openai', 'gemini', 'bedrock', 'local', 'hybrid', 'hybrid2', 'hybrid3'])
+  for (const llm of ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock', 'local', 'hybrid', 'hybrid2', 'hybrid3'])
     for (const configured of [true, false])
       for (const [enabled, mode, scope] of [[false, 'off', 'full_screen'], [true, 'on_demand', 'region'], [true, 'watching', 'selected_window']])
         for (const voice of [true, false])
@@ -94,7 +94,7 @@ test('capability projection text has a translated entry in every configuration',
               llm_provider: llm, wake_enabled: voice, aec_realtime_enabled: voice, aec_realtime_barge_in: voice,
               wallpaper_caption_mode: caption, chat_translation_subtitles_enabled: voice,
               vision_enabled: enabled, vision_mode: mode, vision_scope: scope, auip_interaction_enabled: voice,
-              model_connections: ['deepseek', 'openai', 'gemini', 'bedrock', 'local', 'hybrid_local'].map(id => group(id, configured)),
+              model_connections: ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock', 'local', 'hybrid_local'].map(id => group(id, configured)),
               voice_configuration: [
                 group('speech_synthesis', configured, { TTS_BACKEND: voice ? 'gpt_sovits' : 'fish_audio' }, { active: true }),
                 group('conversation_asr', configured, { ASR_BACKEND: voice ? 'qwen3_asr' : 'sense_voice' }),

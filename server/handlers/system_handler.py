@@ -380,6 +380,11 @@ def _model_connections(
 
         },
         {
+            **_catalog_configuration("anthropic", settings),
+            "active": "anthropic" in active_connections,
+            "configured": bool(settings.ANTHROPIC_API_KEY),
+        },
+        {
             **_catalog_configuration("bedrock", settings),
 
             "active": "bedrock" in active_connections,

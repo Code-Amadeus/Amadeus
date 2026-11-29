@@ -1088,7 +1088,7 @@ export default function SettingsPage({ send, subscribe, connected, reconnectBack
     ...backendModelRoles.filter(group => !modelRoleCatalog.some(base => base.id === group.id)),
   ]
   const mainModelProvider = val('llm_provider').trim().toLowerCase()
-  const remoteModelConnectionIds = new Set(['deepseek', 'openai', 'gemini', 'bedrock'])
+  const remoteModelConnectionIds = new Set(['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock'])
   const backendRemoteModelConnections = modelConnections.filter(group => remoteModelConnectionIds.has(group.id))
   const remoteModelConnections = mergeGroups(buildRemoteModelConnectionCatalog(mainModelProvider, catalogDesktop), backendRemoteModelConnections)
   const backendLocalModelConnections = modelConnections.filter(group => ['local', 'hybrid_local'].includes(group.id))
