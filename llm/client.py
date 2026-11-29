@@ -411,7 +411,7 @@ def remote_llm_messages_query(
         mark_request_started()
         # One request shape for every supported (4.7+) model. JSON comes from
         # the prompt; sampling and thinking stay at each model's defaults.
-        response = anthropic_client.messages.create(
+        request = dict(
             model=requested_model,
             system=normalized[0]["content"],
             messages=normalized[1:],
@@ -420,14 +420,29 @@ def remote_llm_messages_query(
             cache_control={"type": "ephemeral"},
             timeout=float(timeout),
         )
-        content = "".join(block.text for block in response.content if block.type == "text")
-        if on_text is not None and content:
-            # Until native streaming lands, a streaming consumer receives the
-            # same request's complete reply as one delta.
-            on_text(content)
-        response_model = response.model
-        response_id = response.id
-        finish_reason = response.stop_reason
+        if on_text is None:
+            response = anthropic_client.messages.create(**request)
+            content = "".join(block.text for block in response.content if block.type == "text")
+            response_model = response.model
+            response_id = response.id
+            finish_reason = response.stop_reason
+        else:
+            def extract(event):
+                # Typed SDK events: message facts open and close the stream;
+                # only text deltas reach the consumer (thinking is skipped).
+                # hybrid_stream._extract_token parses raw Bedrock dicts and
+                # drops these facts, so it does not fit here.
+                nonlocal response_model, response_id, finish_reason
+                if event.type == "message_start":
+                    response_model, response_id = event.message.model, event.message.id
+                elif event.type == "message_delta":
+                    finish_reason = event.delta.stop_reason
+                elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+                    return event.delta.text
+                return ""
+
+            stream = anthropic_client.messages.create(**request, stream=True)
+            content = _collect_text_stream(stream, extract, on_text)
     elif selected_provider == "gemini":
         if gemini_model is None:
             gemini_model = init_llm_client()

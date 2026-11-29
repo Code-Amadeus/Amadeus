@@ -210,10 +210,10 @@ caching (`cache_control: {"type": "ephemeral"}`). The provider never sends
 keeps its default thinking behaviour. JSON is requested by the prompt only:
 `json_output` adds nothing to the request, and Main Chat's coordination contract
 already states the `{"action":...,"say":...}` reply shape. The reply is the
-concatenation of the response's text blocks. Native streaming is not wired yet:
-a streaming caller receives that complete reply as one delta from the same single
-request. Image input is not supported yet; visual context takes the text-only
-notice path.
+concatenation of the response's text blocks. A streaming caller gets one
+streaming request whose text deltas reach it as they arrive; thinking and other
+non-text deltas are skipped. Image input is not supported yet; visual context
+takes the text-only notice path.
 
 ## Graphics profiles
 

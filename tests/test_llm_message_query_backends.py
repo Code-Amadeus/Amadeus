@@ -484,6 +484,24 @@ class _Stream:
         self.close()
 
 
+def _anthropic_text_delta(text):
+    from anthropic.types import RawContentBlockDeltaEvent, TextDelta
+
+    return RawContentBlockDeltaEvent(
+        type="content_block_delta", index=0, delta=TextDelta(type="text_delta", text=text))
+
+
+def _anthropic_stream_end(stop_reason):
+    from anthropic.types import MessageDeltaUsage, RawMessageDeltaEvent, RawMessageStopEvent
+    from anthropic.types.raw_message_delta_event import Delta
+
+    return [
+        RawMessageDeltaEvent(type="message_delta", delta=Delta(stop_reason=stop_reason),
+            usage=MessageDeltaUsage(output_tokens=3)),
+        RawMessageStopEvent(type="message_stop"),
+    ]
+
+
 def _aws_frame(payload):
     """A real AWS EventStream frame, including both CRCs."""
     import struct
@@ -496,7 +514,7 @@ def _aws_frame(payload):
 
 
 @pytest.mark.parametrize("backend", [
-    "openai", "deepseek", "hybrid2", "hybrid3", "gemini",
+    "openai", "deepseek", "hybrid2", "hybrid3", "gemini", "anthropic",
     "bedrock", "hybrid", "bedrock-bearer", "bedrock-bearer-pooled",
     "ollama", "lmstudio", "llama_server",
 ])
@@ -529,6 +547,8 @@ def test_message_stream_is_one_request_and_closes_on_callback_failure(backend, f
         ))
     elif backend == "gemini":
         chunks = [SimpleNamespace(text=part) for part in parts]
+    elif backend == "anthropic":
+        chunks = [_anthropic_text_delta(part) for part in parts] + _anthropic_stream_end("end_turn")
     elif backend in {"bedrock", "hybrid"} or bearer:
         payloads = [{"type": "content_block_delta", "delta": {"text": part}} for part in parts]
         if bearer:
@@ -571,6 +591,9 @@ def test_message_stream_is_one_request_and_closes_on_callback_failure(backend, f
         stack.enter_context(patch.object(client, "gemini_model", SimpleNamespace(
             models=SimpleNamespace(generate_content_stream=create),
         )))
+        stack.enter_context(patch.object(client, "anthropic_client", SimpleNamespace(
+            messages=SimpleNamespace(create=create),
+        )))
         stack.enter_context(patch.object(client, "LOCAL_LLM_TYPE", backend))
         stack.enter_context(patch.object(client.requests, "get", side_effect=_local_metadata))
         stack.enter_context(patch.object(client.requests, "post", side_effect=create))
@@ -595,14 +618,16 @@ def test_message_stream_is_one_request_and_closes_on_callback_failure(backend, f
                 assert observed[0]["response_model"] == "observed-model"
                 assert observed[0]["response_id"] == "response-id"
                 assert observed[0]["finish_reason"] == "stop"
+            if backend == "anthropic":
+                assert observed[0]["finish_reason"] == "end_turn"
         else:
             with pytest.raises(failure, match="stop this query"):
                 client.remote_llm_messages_query(messages, on_text=on_text, visual_context=visual,
                     json_output=json_output, temperature=0.7, turn_id="timed-turn")
             assert stream.consumed == 1
     assert len(calls) == 1
-    if backend in {"openai", "hybrid3"}:
-        # This adapter retains its existing sampling omission.
+    if backend in {"openai", "hybrid3", "anthropic"}:
+        # These adapters do not forward the caller's sampling temperature.
         assert "temperature" not in calls[0]
     else:
         sampling = (calls[0]["config"] if backend == "gemini" else
@@ -633,6 +658,11 @@ def test_message_stream_is_one_request_and_closes_on_callback_failure(backend, f
         assert json.loads(calls[0]["body"])["stream"] is True
     elif bearer:
         assert calls[0]["json"]["stream"] is True
+    elif backend == "anthropic":
+        # JSON is prompt-only, and the image takes the text-only notice path.
+        assert calls[0]["stream"] is True
+        assert "response_format" not in calls[0] and "output_config" in calls[0]
+        assert "[VISUAL_CONTEXT_UNAVAILABLE]" in calls[0]["messages"][-1]["content"]
     if backend in sdk_backends:
         assert calls[0]["messages"][-1]["content"][1]["type"] == "image_url"
         if json_output:
@@ -768,6 +798,7 @@ def test_anthropic_query_sends_one_request_shape_and_joins_text_blocks(json_outp
     ]
     original = copy.deepcopy(messages)
     calls = []
+    observed = []
     blocks = [
         SimpleNamespace(type="thinking", thinking=""),
         SimpleNamespace(type="text", text='{"say":"ok",'),
@@ -781,11 +812,16 @@ def test_anthropic_query_sends_one_request_shape_and_joins_text_blocks(json_outp
     ):
         reply = client.remote_llm_messages_query(
             messages, temperature=0.7, max_tokens=321, timeout=12.5,
-            model=model, json_output=json_output,
+            model=model, json_output=json_output, response_observer=observed.append,
         )
 
     assert reply == '{"say":"ok","action":null}'
     assert messages == original
+    assert observed == [{
+        "provider": "anthropic", "requested_model": model or "claude-setting",
+        "response_model": "claude-response-model", "response_id": "msg_synthetic",
+        "finish_reason": "end_turn", "content_type": "str", "content": reply,
+    }]
     # Exact equality: no sampling, thinking, format, tool_choice or fallbacks
     # field, and json_output adds nothing; JSON is requested by the prompt.
     assert calls == [{
@@ -799,28 +835,58 @@ def test_anthropic_query_sends_one_request_shape_and_joins_text_blocks(json_outp
     }]
 
 
-@pytest.mark.parametrize("failure", [None, RuntimeError])
-def test_anthropic_streaming_consumer_gets_the_one_reply_as_one_delta(failure):
+def test_anthropic_stream_reports_message_facts_and_skips_non_text_deltas():
+    from anthropic.types import (
+        Message, RawContentBlockStartEvent, RawContentBlockStopEvent, RawMessageStartEvent,
+        RawContentBlockDeltaEvent, SignatureDelta, TextBlock, ThinkingBlock, ThinkingDelta, Usage,
+    )
     from llm import client
 
+    events = [
+        RawMessageStartEvent(type="message_start", message=Message(
+            id="msg_streamed", type="message", role="assistant", content=[],
+            model="claude-response-model", stop_reason=None, stop_sequence=None,
+            usage=Usage(input_tokens=5, output_tokens=1))),
+        RawContentBlockStartEvent(type="content_block_start", index=0,
+            content_block=ThinkingBlock(type="thinking", thinking="", signature="")),
+        RawContentBlockDeltaEvent(type="content_block_delta", index=0,
+            delta=ThinkingDelta(type="thinking_delta", thinking="private reasoning")),
+        RawContentBlockDeltaEvent(type="content_block_delta", index=0,
+            delta=SignatureDelta(type="signature_delta", signature="sig")),
+        RawContentBlockStopEvent(type="content_block_stop", index=0),
+        RawContentBlockStartEvent(type="content_block_start", index=1,
+            content_block=TextBlock(type="text", text="")),
+        _anthropic_text_delta('{"say":"ok",'),
+        _anthropic_text_delta('"action":null}'),
+        RawContentBlockStopEvent(type="content_block_stop", index=1),
+        *_anthropic_stream_end("max_tokens"),
+    ]
+    stream = _Stream(events)
     calls = []
     delivered = []
+    observed = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return stream
 
     def consume(text):
-        delivered.append(text)
-        if failure is not None:
-            raise failure("consumer stopped")
+        # Each text delta arrives before the event after it is read.
+        delivered.append((stream.consumed, text))
 
     with (
         patch.object(client, "LLM_PROVIDER", "anthropic"),
-        patch.object(client, "anthropic_client", _anthropic_sdk(calls, '{"say":"ok","action":null}')),
+        patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
     ):
-        if failure is None:
-            reply = client.remote_llm_messages_query(MESSAGES, on_text=consume)
-            assert reply == '{"say":"ok","action":null}'
-        else:
-            with pytest.raises(failure):
-                client.remote_llm_messages_query(MESSAGES, on_text=consume)
+        reply = client.remote_llm_messages_query(
+            MESSAGES, model="claude-override", on_text=consume, response_observer=observed.append)
 
-    assert len(calls) == 1 and "stream" not in calls[0]
-    assert delivered == ['{"say":"ok","action":null}']
+    assert reply == '{"say":"ok","action":null}'
+    assert delivered == [(7, '{"say":"ok",'), (8, '"action":null}')]
+    assert len(calls) == 1 and calls[0]["stream"] is True
+    assert stream.closed
+    assert observed == [{
+        "provider": "anthropic", "requested_model": "claude-override",
+        "response_model": "claude-response-model", "response_id": "msg_streamed",
+        "finish_reason": "max_tokens", "content_type": "str", "content": reply,
+    }]
