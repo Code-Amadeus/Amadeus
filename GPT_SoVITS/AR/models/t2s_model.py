@@ -751,6 +751,11 @@ class Text2SemanticDecoder(nn.Module):
                 return False
             return self._capture_bucket(bucket_size, device)
 
+    # Request-time capture runs inside the caller's inference_mode. Leave it:
+    # inference-tensor KV roots reject later no_grad writes, and PyTorch 2.6
+    # allocates the shared CUDA-generator graph seed/offset during capture,
+    # poisoning every later no_grad capture in the process (asr/qwen_cuda_graph.py).
+    @torch.inference_mode(False)
     @torch.no_grad()
     def _capture_bucket(self, bucket_size, device):
         """

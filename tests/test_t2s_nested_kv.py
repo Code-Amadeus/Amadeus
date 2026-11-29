@@ -120,8 +120,9 @@ def test_independent_storage_owners_can_progress_concurrently(layout, keys):
             future.result(timeout=3)
 
 
+@pytest.mark.parametrize("outer", [torch.enable_grad, torch.inference_mode])
 @pytest.mark.parametrize("layout", ["bucket", "nested"])
-def test_capture_disables_grad_and_keeps_normal_workspace_tensors(monkeypatch, layout):
+def test_capture_disables_grad_and_keeps_normal_workspace_tensors(monkeypatch, layout, outer):
     model = decoder(layout)
     observed_modes = []
 
@@ -134,12 +135,15 @@ def test_capture_disables_grad_and_keeps_normal_workspace_tensors(monkeypatch, l
     monkeypatch.setattr(torch.cuda, "device", lambda _device: nullcontext())
     monkeypatch.setattr(torch.cuda, "CUDAGraph", lambda: object())
     monkeypatch.setattr(torch.cuda, "graph", lambda *_args, **_kwargs: nullcontext())
-    # Product initialization calls capture with grad enabled and trainable
-    # parameters. Inference tensors would reject a later no_grad prompt write.
-    with torch.enable_grad():
+    # Startup precapture runs with grad enabled and trainable parameters; a
+    # request-time bucket miss captures inside the caller's inference_mode.
+    # Inference tensors would reject a later no_grad prompt write, and on CUDA
+    # the shared generator graph state would reject later no_grad captures.
+    with outer():
         assert all(parameter.requires_grad for parameter in model.parameters())
         assert model._capture_bucket(48, "cpu")
-        assert torch.is_grad_enabled()
+        assert torch.is_grad_enabled() == (outer is torch.enable_grad)
+        assert torch.is_inference_mode_enabled() == (outer is torch.inference_mode)
     assert observed_modes == [(False, False)] * (model.cuda_graph_warmup_steps + 1)
     for roots in model._graph_kv_roots.values():
         for root in roots:
