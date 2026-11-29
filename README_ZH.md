@@ -668,6 +668,9 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 - `ANTHROPIC_EFFORT`：`low`、`medium`（默认）、`high`、`xhigh` 或 `max`；
   强度越高，回复越深入，延迟和费用也越高。
 
+人设与历史的提示词缓存默认开启。重复的轮次应当向用量观察者报告缓存读取 token，
+计入缓存输入 token；用量映射见配置说明。
+
 主 Chat 只在提示词中要求 Claude 返回 JSON，无需额外配置。Claude 只接收文本：
 附加图片时会得到标准的“视觉上下文不可用”提示。详见
 [配置说明](config/README.md#anthropic-claude-main-chat)。

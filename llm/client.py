@@ -37,7 +37,7 @@ from config.settings import (
     LOCAL_LLM_URL, LOCAL_LLM_LM_STUDIO_URL, LOCAL_LLM_OLLAMA_URL,
     LLM_PROVIDER as DEFAULT_LLM_PROVIDER,
 )
-from reply_usage import token_usage
+from reply_usage import anthropic_token_usage, token_usage
 from llm.gemini_client import create_gemini_client, generate_gemini_text
 from llm.local_backends import local_chat_url, require_llama_message_capacity
 
@@ -332,8 +332,8 @@ def remote_llm_messages_query(
         except Exception:
             logger.debug("role usage observation failed")
 
-    def on_provider_usage(raw):
-        usage = token_usage(raw)
+    def on_provider_usage(raw, read=token_usage):
+        usage = read(raw)
         if usage is not None:
             observe_usage("usage", usage)
 
@@ -433,23 +433,33 @@ def remote_llm_messages_query(
         stop_details = None
         if on_text is None:
             response = anthropic_client.messages.create(**request)
+            if provider_usage is not None:
+                provider_usage(getattr(response, "usage", None), anthropic_token_usage)
             content = "".join(block.text for block in response.content if block.type == "text")
             response_model = response.model
             response_id = response.id
             finish_reason = response.stop_reason
             stop_details = response.stop_details
         else:
+            start_usage = None
+
             def extract(event):
                 # Typed SDK events: message facts open and close the stream;
                 # only text deltas reach the consumer (thinking is skipped).
                 # hybrid_stream._extract_token parses raw Bedrock dicts and
                 # drops these facts, so it does not fit here.
-                nonlocal response_model, response_id, finish_reason, stop_details
+                nonlocal response_model, response_id, finish_reason, stop_details, start_usage
                 if event.type == "message_start":
                     response_model, response_id = event.message.model, event.message.id
+                    start_usage = getattr(event.message, "usage", None)
                 elif event.type == "message_delta":
                     finish_reason = event.delta.stop_reason
                     stop_details = event.delta.stop_details
+                    if provider_usage is not None:
+                        # Input counts arrive with message_start; message_delta
+                        # carries cumulative counts that override them.
+                        provider_usage(getattr(event, "usage", None),
+                                       lambda delta: anthropic_token_usage(start_usage, delta))
                 elif event.type == "content_block_delta" and event.delta.type == "text_delta":
                     return event.delta.text
                 return ""

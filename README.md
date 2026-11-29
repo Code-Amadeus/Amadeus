@@ -766,6 +766,10 @@ and fill the **Anthropic (Claude)** model group, then restart the backend:
 - `ANTHROPIC_EFFORT`: `low`, `medium` (default), `high`, `xhigh` or `max`;
   higher effort gives deeper replies at more latency and cost.
 
+Prompt caching of the persona and history is on by default. A repeated turn
+should report cache-read tokens as cached input tokens to a usage observer; see
+the configuration guide for the usage mapping.
+
 Main Chat asks Claude for JSON in its prompt only, so no extra configuration is
 needed. Claude receives text only: an attached image produces the standard
 "visual context unavailable" notice. See the

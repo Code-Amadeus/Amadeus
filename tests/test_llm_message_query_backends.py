@@ -35,13 +35,13 @@ def _local_metadata(url, **kwargs):
     return SimpleNamespace(raise_for_status=lambda: None, json=lambda: data)
 
 
-def _anthropic_sdk(calls, text="SET", blocks=None):
+def _anthropic_sdk(calls, text="SET", blocks=None, usage=None):
     def create(**kwargs):
         calls.append(kwargs)
         return SimpleNamespace(
             content=blocks if blocks is not None else [SimpleNamespace(type="text", text=text)],
             model="claude-response-model", id="msg_synthetic", stop_reason="end_turn",
-            stop_details=None,
+            stop_details=None, usage=usage,
         )
 
     return SimpleNamespace(messages=SimpleNamespace(create=create))
@@ -978,3 +978,190 @@ def test_anthropic_mid_stream_refusal_fails_after_the_stream_ends(caplog):
     assert stream.consumed == len(events) + 1 and stream.closed
     assert len(calls) == 1 and calls[0]["stream"] is True and "fallbacks" not in calls[0]
     _assert_refusal_logged_privately(caplog, "bio")
+
+
+# Anthropic reports uncached, cache-write and cache-read input separately; the
+# neutral record counts all three as input and the cache reads as cached input.
+ANTHROPIC_USAGE = dict(input_tokens=7, cache_creation_input_tokens=11, cache_read_input_tokens=13)
+NEUTRAL_USAGE = {"input_tokens": 31, "cached_input_tokens": 13, "output_tokens": 17, "reasoning_tokens": None}
+
+
+def _usage_events(events, model):
+    started, *rest = events
+    assert started == {"kind": "started", "request_id": started["request_id"],
+                       "turn_id": "usage-turn", "provider": "anthropic", "model": model}
+    assert len(started["request_id"]) == 32
+    for event in rest:
+        assert {key: event[key] for key in started if key != "kind"} == {
+            key: started[key] for key in started if key != "kind"}
+    return [event["kind"] for event in events], [event.get("usage") for event in rest]
+
+
+def test_anthropic_message_usage_reaches_the_usage_observer():
+    from anthropic.types import Usage
+    from llm import client
+
+    calls = []
+    events = []
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_MODEL_NAME", "claude-setting"),
+        patch.object(client, "anthropic_client", _anthropic_sdk(
+            calls, usage=Usage(**ANTHROPIC_USAGE, output_tokens=17))),
+    ):
+        assert client.remote_llm_messages_query(
+            MESSAGES, turn_id="usage-turn", usage_observer=events.append) == "SET"
+
+    assert _usage_events(events, "claude-setting") == (["started", "usage"], [NEUTRAL_USAGE])
+    assert len(calls) == 1
+
+
+def _anthropic_usage_stream(start_usage, delta_usage, stop_reason="end_turn", stop_details=None):
+    from anthropic.types import (
+        Message, MessageDeltaUsage, RawMessageDeltaEvent, RawMessageStartEvent, RawMessageStopEvent,
+    )
+    from anthropic.types.raw_message_delta_event import Delta
+
+    return _Stream([
+        RawMessageStartEvent.model_construct(type="message_start", message=Message.model_construct(
+            id="msg_streamed", type="message", role="assistant", content=[],
+            model="claude-response-model", stop_reason=None, usage=start_usage)),
+        _anthropic_text_delta("SET"),
+        RawMessageDeltaEvent.model_construct(type="message_delta", delta=Delta(
+            stop_reason=stop_reason, stop_details=stop_details),
+            usage=delta_usage if delta_usage is not None else MessageDeltaUsage(output_tokens=17)),
+        RawMessageStopEvent(type="message_stop"),
+    ])
+
+
+@pytest.mark.parametrize("cumulative_input", [False, True])
+def test_anthropic_stream_usage_reaches_the_usage_observer_once(cumulative_input):
+    from anthropic.types import MessageDeltaUsage, Usage
+    from llm import client
+    from reply_usage import RoleUsageReceipt
+
+    # message_start carries the input counts; message_delta carries cumulative
+    # output and may repeat cumulative input counts.
+    start = Usage(**ANTHROPIC_USAGE, output_tokens=1)
+    delta = MessageDeltaUsage(**(ANTHROPIC_USAGE if cumulative_input else {}), output_tokens=17)
+    stream = _anthropic_usage_stream(start, delta)
+    events = []
+    receipt = RoleUsageReceipt("usage-turn")
+
+    def observe(event):
+        events.append(event)
+        receipt.observe(event)
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "anthropic_client", SimpleNamespace(
+            messages=SimpleNamespace(create=lambda **kwargs: stream))),
+    ):
+        assert client.remote_llm_messages_query(
+            MESSAGES, model="claude-override", turn_id="usage-turn",
+            on_text=lambda _text: None, usage_observer=observe) == "SET"
+
+    assert _usage_events(events, "claude-override") == (["started", "usage"], [NEUTRAL_USAGE])
+    report = receipt.report()
+    assert (report["attempts"], report["known"], report["usage"]) == (1, 1, NEUTRAL_USAGE)
+    assert stream.closed
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("usage", [
+    None,
+    SimpleNamespace(input_tokens=7, output_tokens=17),
+    SimpleNamespace(**{**ANTHROPIC_USAGE, "cache_read_input_tokens": None}, output_tokens=17),
+    SimpleNamespace(**{**ANTHROPIC_USAGE, "input_tokens": -1}, output_tokens=17),
+    SimpleNamespace(**ANTHROPIC_USAGE, output_tokens=True),
+    SimpleNamespace(**{**ANTHROPIC_USAGE, "cache_creation_input_tokens": "11"}, output_tokens=17),
+], ids=["absent", "no-cache-fields", "null-cache-read", "negative", "bool", "string"])
+def test_malformed_anthropic_usage_yields_no_usage_event(streaming, usage):
+    from llm import client
+
+    events = []
+    if streaming:
+        # The same report arrives split across message_start and message_delta.
+        delta = None if usage is None else SimpleNamespace(output_tokens=usage.output_tokens)
+        start = None if usage is None else SimpleNamespace(**{
+            key: value for key, value in vars(usage).items() if key != "output_tokens"})
+        stream = _anthropic_usage_stream(start, delta)
+        sdk = SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: stream))
+    else:
+        sdk = _anthropic_sdk([], usage=usage)
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "anthropic_client", sdk),
+    ):
+        assert client.remote_llm_messages_query(
+            MESSAGES, turn_id="usage-turn", usage_observer=events.append,
+            on_text=(lambda _text: None) if streaming else None) == "SET"
+
+    assert [event["kind"] for event in events] == ["started"]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_anthropic_usage_without_observer_logs_nothing_extra(streaming, caplog):
+    from anthropic.types import MessageDeltaUsage, Usage
+    from llm import client
+
+    caplog.set_level("DEBUG")
+    usage = Usage(**ANTHROPIC_USAGE, output_tokens=17)
+    if streaming:
+        stream = _anthropic_usage_stream(usage, MessageDeltaUsage(output_tokens=17))
+        sdk = SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: stream))
+    else:
+        sdk = _anthropic_sdk([], usage=usage)
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "anthropic_client", sdk),
+    ):
+        assert client.remote_llm_messages_query(
+            MESSAGES, on_text=(lambda _text: None) if streaming else None) == "SET"
+
+    lines = [record.getMessage() for record in caplog.records]
+    # Only the existing stream latency lines; no usage or observer log.
+    assert len(lines) == (2 if streaming else 0)
+    assert all("[MODEL-LATENCY]" in line for line in lines)
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_anthropic_refusal_reports_usage_before_failing(streaming):
+    from anthropic.types import Message, MessageDeltaUsage, TextBlock, Usage
+    from llm import client
+    from reply_usage import RoleUsageReceipt
+
+    # A refused request still consumed tokens: its usage is reported once,
+    # then the turn fails with the refusal.
+    usage = Usage(**ANTHROPIC_USAGE, output_tokens=17)
+    details = _refusal_details("cyber")
+    if streaming:
+        stream = _anthropic_usage_stream(usage, MessageDeltaUsage(output_tokens=17),
+                                         stop_reason="refusal", stop_details=details)
+        create = lambda **kwargs: stream  # noqa: E731
+    else:
+        def create(**kwargs):
+            return Message(id="msg_refused", type="message", role="assistant",
+                content=[TextBlock(type="text", text="SET")], model="claude-response-model",
+                stop_reason="refusal", stop_details=details, stop_sequence=None, usage=usage)
+    events = []
+    receipt = RoleUsageReceipt("usage-turn")
+
+    def observe(event):
+        events.append(event)
+        receipt.observe(event)
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_MODEL_NAME", "claude-setting"),
+        patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
+        pytest.raises(client.ModelRefusalError) as refused,
+    ):
+        client.remote_llm_messages_query(
+            MESSAGES, turn_id="usage-turn", usage_observer=observe,
+            on_text=(lambda _text: None) if streaming else None)
+
+    assert refused.value.category == "cyber"
+    assert _usage_events(events, "claude-setting") == (["started", "usage"], [NEUTRAL_USAGE])
+    report = receipt.report()
+    assert (report["attempts"], report["known"], report["usage"]) == (1, 1, NEUTRAL_USAGE)

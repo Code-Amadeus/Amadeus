@@ -25,6 +25,28 @@ def token_usage(raw: Any) -> dict[str, int | None] | None:
     }
 
 
+_ANTHROPIC_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+
+
+def anthropic_token_usage(*reports: Any) -> dict[str, int | None] | None:
+    """Map Anthropic usage; a later cumulative stream report overrides earlier fields."""
+    values = {}
+    for raw in reports:
+        for field in _ANTHROPIC_FIELDS:
+            value = getattr(raw, field, None)
+            if value is not None:
+                values[field] = value
+    uncached, cache_write, cache_read, output = (_bounded_integer(values.get(field)) for field in _ANTHROPIC_FIELDS)
+    if None in (uncached, cache_write, cache_read, output):
+        return None
+    return {
+        "input_tokens": uncached + cache_write + cache_read,
+        "cached_input_tokens": cache_read,
+        "output_tokens": output,
+        "reasoning_tokens": None,
+    }
+
+
 class RoleUsageReceipt:
     """Count starts and reconcile numeric usage irrespective of draft selection."""
 

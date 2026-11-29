@@ -225,6 +225,19 @@ with the provider and category only, never the message content, the refusal
 explanation or the key. Other stop reasons, such as `end_turn` and
 `max_tokens`, return the text as usual and are reported as `finish_reason`.
 
+Prompt caching is on by default and needs no setting. A caller that passes a
+`usage_observer` receives the same `started` and `usage` events as on other
+providers, with Anthropic usage mapped into the provider-neutral record: input
+tokens are uncached + cache-write + cache-read input tokens, cached input tokens
+are the cache reads, output tokens are the output tokens, and reasoning tokens
+are unknown. Usage comes from the message on the non-streaming path and from
+`message_start` plus the cumulative `message_delta` on the streaming path;
+missing or malformed counts produce no `usage` event. A refused request still
+reports its usage before the turn fails with `ModelRefusalError`. A repeated turn should show
+non-zero cached input tokens once the shared prefix passes the model's minimum
+cacheable length; zero on a repeat means the system prompt or history changed
+between turns.
+
 ## Graphics profiles
 
 `GRAPHICS_PROFILE` is the startup owner for the shared PixiJS render budget:
