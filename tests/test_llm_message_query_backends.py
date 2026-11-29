@@ -7,6 +7,7 @@ import asyncio
 import base64
 import copy
 import io
+import logging
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -40,6 +41,7 @@ def _anthropic_sdk(calls, text="SET", blocks=None):
         return SimpleNamespace(
             content=blocks if blocks is not None else [SimpleNamespace(type="text", text=text)],
             model="claude-response-model", id="msg_synthetic", stop_reason="end_turn",
+            stop_details=None,
         )
 
     return SimpleNamespace(messages=SimpleNamespace(create=create))
@@ -890,3 +892,89 @@ def test_anthropic_stream_reports_message_facts_and_skips_non_text_deltas():
         "response_model": "claude-response-model", "response_id": "msg_streamed",
         "finish_reason": "max_tokens", "content_type": "str", "content": reply,
     }]
+
+
+def _refusal_details(category):
+    from anthropic.types import RefusalStopDetails
+
+    return RefusalStopDetails(type="refusal", category=category,
+        explanation="Synthetic explanation.")
+
+
+def _assert_refusal_logged_privately(caplog, category):
+    logged = [record.getMessage() for record in caplog.records if "refus" in record.getMessage()]
+    assert len(logged) == 1
+    assert "anthropic" in logged[0] and str(category) in logged[0]
+    for private in ("synthetic-secret", "Current fact", "Return JSON.", "partial reply",
+                    "Synthetic explanation."):
+        assert private not in caplog.text
+
+
+@pytest.mark.parametrize("category", ["cyber", None])
+def test_anthropic_refusal_fails_the_query_with_its_category(category, caplog):
+    from anthropic.types import Message, TextBlock, Usage
+    from llm import client
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return Message(id="msg_refused", type="message", role="assistant",
+            content=[TextBlock(type="text", text="partial reply")],
+            model="claude-response-model", stop_reason="refusal",
+            stop_details=_refusal_details(category), stop_sequence=None,
+            usage=Usage(input_tokens=5, output_tokens=1))
+
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_API_KEY", "synthetic-secret"),
+        patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
+        pytest.raises(client.ModelRefusalError) as refused,
+    ):
+        client.remote_llm_messages_query(MESSAGES)
+
+    assert refused.value.provider == "anthropic"
+    assert refused.value.category == category
+    assert "anthropic" in str(refused.value) and str(category) in str(refused.value)
+    # One request: no retry and no server-side fallback model.
+    assert len(calls) == 1 and "fallbacks" not in calls[0]
+    _assert_refusal_logged_privately(caplog, category)
+
+
+def test_anthropic_mid_stream_refusal_fails_after_the_stream_ends(caplog):
+    from anthropic.types import MessageDeltaUsage, RawMessageDeltaEvent, RawMessageStopEvent
+    from anthropic.types.raw_message_delta_event import Delta
+    from llm import client
+
+    events = [
+        _anthropic_text_delta("partial reply"),
+        RawMessageDeltaEvent(type="message_delta", delta=Delta(
+            stop_reason="refusal", stop_details=_refusal_details("bio")),
+            usage=MessageDeltaUsage(output_tokens=3)),
+        RawMessageStopEvent(type="message_stop"),
+    ]
+    stream = _Stream(events)
+    calls = []
+    delivered = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return stream
+
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_API_KEY", "synthetic-secret"),
+        patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
+        pytest.raises(client.ModelRefusalError) as refused,
+    ):
+        client.remote_llm_messages_query(MESSAGES, on_text=delivered.append)
+
+    assert refused.value.provider == "anthropic" and refused.value.category == "bio"
+    # Text delivered before the refusal stays delivered; the stream was read
+    # to its end and closed, and nothing was retried.
+    assert delivered == ["partial reply"]
+    assert stream.consumed == len(events) + 1 and stream.closed
+    assert len(calls) == 1 and calls[0]["stream"] is True and "fallbacks" not in calls[0]
+    _assert_refusal_logged_privately(caplog, "bio")

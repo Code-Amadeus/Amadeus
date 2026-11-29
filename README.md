@@ -771,6 +771,10 @@ needed. Claude receives text only: an attached image produces the standard
 "visual context unavailable" notice. See the
 [configuration guide](config/README.md#anthropic-claude-main-chat).
 
+If Claude refuses a request, the turn fails visibly with an error naming the
+refusal category, which is also written to the log. Amadeus does not retry the
+request or switch to a fallback model.
+
 ### Optional remote model recommendations
 
 These are recommended profiles for the current APIs. They do not change the

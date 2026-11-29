@@ -43,6 +43,16 @@ from llm.local_backends import local_chat_url, require_llama_message_capacity
 
 logger = logging.getLogger(__name__)
 
+
+class ModelRefusalError(RuntimeError):
+    """The model declined the request; the turn fails with no retry or fallback."""
+
+    def __init__(self, provider: str, category: str | None):
+        self.provider = provider
+        self.category = category
+        super().__init__(f"{provider} model refused the request (category: {category})")
+
+
 # ===== 运行时状态 =====
 LLM_PROVIDER: str = DEFAULT_LLM_PROVIDER
 llm_client = None
@@ -420,29 +430,38 @@ def remote_llm_messages_query(
             cache_control={"type": "ephemeral"},
             timeout=float(timeout),
         )
+        stop_details = None
         if on_text is None:
             response = anthropic_client.messages.create(**request)
             content = "".join(block.text for block in response.content if block.type == "text")
             response_model = response.model
             response_id = response.id
             finish_reason = response.stop_reason
+            stop_details = response.stop_details
         else:
             def extract(event):
                 # Typed SDK events: message facts open and close the stream;
                 # only text deltas reach the consumer (thinking is skipped).
                 # hybrid_stream._extract_token parses raw Bedrock dicts and
                 # drops these facts, so it does not fit here.
-                nonlocal response_model, response_id, finish_reason
+                nonlocal response_model, response_id, finish_reason, stop_details
                 if event.type == "message_start":
                     response_model, response_id = event.message.model, event.message.id
                 elif event.type == "message_delta":
                     finish_reason = event.delta.stop_reason
+                    stop_details = event.delta.stop_details
                 elif event.type == "content_block_delta" and event.delta.type == "text_delta":
                     return event.delta.text
                 return ""
 
             stream = anthropic_client.messages.create(**request, stream=True)
             content = _collect_text_stream(stream, extract, on_text)
+        if finish_reason == "refusal":
+            # Fail the turn visibly; the category is the only refusal fact
+            # logged (no content, no explanation text, no key).
+            category = getattr(stop_details, "category", None)
+            logger.warning("Model refusal: provider=%s category=%s", selected_provider, category)
+            raise ModelRefusalError(selected_provider, category)
     elif selected_provider == "gemini":
         if gemini_model is None:
             gemini_model = init_llm_client()
