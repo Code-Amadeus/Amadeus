@@ -195,7 +195,7 @@ settings; all apply on backend restart:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | empty | Secret. Also used by the ACP Claude preset; it moved here from the retired ACP credentials group and is now an ordinary persisted backend setting. The variable name is unchanged, so an existing `.env` line or saved desktop secret keeps working without migration; the backend now reads it at startup, so a changed key applies after a backend restart. |
+| `ANTHROPIC_API_KEY` | empty | Secret. Also used by the ACP Claude preset; it moved here from the retired ACP credentials group and is now an ordinary persisted backend setting. The variable name is unchanged, so an existing `.env` line or saved desktop secret keeps working without migration. As before the move, a changed key applies after a backend restart. |
 | `ANTHROPIC_BASE_URL` | empty | Empty means the official Anthropic endpoint. The host always passes the resolved URL, so the SDK never reads the variable on its own. |
 | `ANTHROPIC_MODEL_NAME` | `claude-sonnet-5-5` | Any Claude 4.7-generation or later model. A per-call model override wins. |
 | `ANTHROPIC_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. |
