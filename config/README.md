@@ -257,6 +257,35 @@ is configured, never its value. The connection is text-only: chat image support
 reports false, and the scene capability view marks visual context as a
 text-only model.
 
+### Re-running the real-API check
+
+CI exercises this provider only against a mocked SDK, so a change on the API
+side shows up only when someone with a key re-runs the real check. The probe
+`tools/probes/probe_anthropic_main_chat.py` sends synthetic frames through the
+production Main Chat and Work planner query callbacks in `server/app.py`, with
+the built-in persona and production call parameters, and reports first-text
+latency (p50/p90 of the `[MODEL-LATENCY]` first_text figure), how many turns
+thought and how many thought before their first text, stop reasons, cache-read
+tokens, token totals, and how many JSON replies fail the production parser. It
+also records that each request carries only `model`, `system`, `messages`,
+`max_tokens`, `output_config` and `timeout`.
+
+Without `--live` it builds every request and answers with canned replies, which
+costs nothing; CI runs it this way. A live run spends Anthropic API credit; the
+default run (20 Main Chat turns at `low` and at `medium`, 8 planner-off role
+turns and 8 planner decisions, about 60 requests on `claude-sonnet-5-5`) cost
+about US$COST in December 2026. From the repository root:
+
+```powershell
+uv run --locked --no-sync python -X utf8 tools/probes/probe_anthropic_main_chat.py --live --credentials-env .env --output output/anthropic-probe.json
+```
+
+Only `ANTHROPIC_API_KEY` is read from the credentials file, and it is never
+printed or written to the report. `--efforts`, `--json-efforts` and
+`--planner-efforts` choose the effort levels, `--chat-turns` and `--json-turns`
+shorten a run, and `--max-requests` caps it. The report's `summary` holds the
+figures above per run; its rows keep the synthetic inputs and the replies.
+
 ### Auxiliary roles with Anthropic Main Chat
 
 The auxiliary roles keep their own OpenAI-SDK clients and call only DeepSeek or
