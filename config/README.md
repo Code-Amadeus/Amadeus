@@ -200,43 +200,48 @@ settings; all apply on backend restart:
 | `ANTHROPIC_MODEL_NAME` | `claude-sonnet-5-5` | Any Claude 4.7-generation or later model. A per-call model override wins. |
 | `ANTHROPIC_EFFORT` | `low` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. The `low` default matches the other providers' minimal reasoning (DeepSeek disables thinking; OpenAI sends `reasoning_effort="low"`): Main Chat replies are spoken, and a turn that thinks first delays the first voice. |
 
-Every model gets one request shape: the leading system message as top-level
-`system`, sent as one text block that carries the prompt-cache breakpoint
-(`cache_control: {"type": "ephemeral"}`), the remaining user/assistant messages
-in order, the caller's `max_tokens` and timeout, and the effort setting. The
-breakpoint sits on the system prompt because it is the prefix every turn
-repeats; Main Chat's last message carries the whole per-turn frame, history
-included, so a breakpoint there (top-level automatic caching) would be written
-on every turn and never read. The provider never sends
-`temperature`, `top_p`, `top_k`, `thinking`, an assistant prefill,
-`response_format`, `output_config.format`, a forced `tool_choice` or server-side
-`fallbacks`; the caller's temperature is accepted and ignored, so
-`COOPERATIVE_CHAT_TEMPERATURE` has no effect, and each model keeps its default
-thinking behaviour. JSON is requested by the prompt only:
-`json_output` adds nothing to the request, and Main Chat's coordination contract
-already states the `{"action":...,"say":...}` reply shape. The reply is the
-concatenation of the response's text blocks. A streaming caller gets one
-streaming request whose text deltas reach it as they arrive; thinking and other
-non-text deltas are skipped. Image input is not supported yet; visual context
-takes the text-only notice path.
+Every model gets one request shape:
 
-When Claude declines a request (`stop_reason: "refusal"`), the turn fails with a
-`ModelStopError` that names the provider and the refusal category, taken
-as-is from the API's `stop_details` (it may be null). Nothing is retried and no fallback model is used. On
-a streaming request the error is raised once the stream has ended and been
-closed; text already delivered stays delivered. The log records one warning
-with the provider and category only, never the message content, the refusal
-explanation or the key.
+- `system`: the leading system message, as one text block carrying the
+  prompt-cache breakpoint (`cache_control: {"type": "ephemeral"}`). The
+  breakpoint sits on the system prompt because it is the prefix every turn
+  repeats. Main Chat's last message carries the whole per-turn frame, history
+  included, so a breakpoint there (top-level automatic caching) would be
+  written on every turn and never read.
+- `messages`: the remaining user/assistant messages, in order.
+- `max_tokens` and the timeout from the caller, and `output_config.effort` from
+  the setting.
 
-Thinking counts toward `max_tokens`, which is 900 for Main Chat
-(`COOPERATIVE_CHAT_QUERY_MAX_TOKENS`) and for the Work planner's decision query
-(`CONTROL_DECISION_MAX_TOKENS`).
-A turn that thinks first can therefore stop at `max_tokens` before writing any
-text. That turn fails the same way: a `ModelStopError` with stop reason
-`max_tokens`, no retry, and one warning naming the provider, the stop reason and
-the budget. A turn that stops at `max_tokens` after some text, and other stop
-reasons such as `end_turn`, return the text as usual and are reported as
-`finish_reason`.
+That is the whole request. Sampling parameters, `thinking`, an assistant
+prefill, `response_format`, `output_config.format`, a forced `tool_choice` and
+server-side `fallbacks` stay out, so each model keeps its default thinking, and
+the caller's temperature is accepted and ignored (`COOPERATIVE_CHAT_TEMPERATURE`
+has no effect). JSON is requested by the prompt only: `json_output` adds
+nothing, and Main Chat's coordination contract already states the
+`{"action":...,"say":...}` reply shape.
+
+The reply is the concatenation of the response's text blocks. A streaming caller
+gets one streaming request whose text deltas reach it as they arrive; thinking
+and other non-text deltas are skipped. Image input is not supported yet; visual context takes the
+text-only notice path.
+
+A turn that ends without a usable reply fails with `ModelStopError`, which names
+the provider and the stop reason. Nothing is retried and no fallback model is
+used, and the log records one warning with those facts only, never the message
+content or the key. Two stop reasons fail a turn:
+
+- `refusal`: Claude declined the request. The error and the warning carry the
+  refusal category, taken as-is from the API's `stop_details` (it may be null),
+  but not its explanation. On a streaming request the error is raised once the
+  stream has ended and been closed; text already delivered stays delivered.
+- `max_tokens` before any text. Thinking counts toward `max_tokens`, which is
+  900 for Main Chat (`COOPERATIVE_CHAT_QUERY_MAX_TOKENS`) and for the Work
+  planner's decision query (`CONTROL_DECISION_MAX_TOKENS`), so a turn that
+  thinks first can spend the budget and leave nothing to speak. The warning
+  names the budget.
+
+A turn that stops at `max_tokens` after some text, and every other stop reason,
+returns its text as usual, with the stop reason reported as `finish_reason`.
 
 Prompt caching is on by default and needs no setting. A caller that passes a
 `usage_observer` receives the same `started` and `usage` events as on other
@@ -264,29 +269,31 @@ CI exercises this provider only against a mocked SDK, so a change on the API
 side shows up only when someone with a key re-runs the real check. The probe
 `tools/probes/probe_anthropic_main_chat.py` sends synthetic frames through the
 production Main Chat and Work planner query callbacks in `server/app.py`, with
-the built-in persona and production call parameters, and reports first-text
-latency (p50/p90 of the `[MODEL-LATENCY]` first_text figure; a streamed turn
-with no text counts at its full duration), how many turns
-thought and how many thought before their first text, stop reasons, cache-read
-tokens, token totals, and how many JSON replies fail the production parser. It
-also records that each request carries only `model`, `system`, `messages`,
-`max_tokens`, `output_config` and `timeout`.
+the built-in persona and production call parameters. Its report's `summary`
+gives, per effort level and consumer:
 
-Without `--live` it builds every request and answers with canned replies, which
-costs nothing; CI runs it this way. A live run spends Anthropic API credit; the
-default run (20 Main Chat turns at `low` and at `medium`, 8 planner-off role
-turns and 8 planner decisions, about 64 requests on `claude-sonnet-5-5`) cost
-under US$0.60 in December 2026. From the repository root:
+- first-text latency p50/p90, from the `[MODEL-LATENCY]` first_text figure (a
+  streamed turn with no text counts at its full duration);
+- how many turns thought, and how many thought before their first text;
+- stop reasons, cache-read tokens and token totals;
+- how many JSON replies fail the production parser;
+- whether every request kept the minimal shape above.
+
+Without `--live` the probe answers with canned replies and costs nothing; CI
+runs it this way, so its wiring stays current. A live run spends Anthropic API
+credit: the default run (20 Main Chat turns at `low` and at `medium`, 8
+planner-off role turns and 8 planner decisions, about 64 requests on
+`claude-sonnet-5-5`) cost under US$0.60 in December 2026. From the repository
+root:
 
 ```powershell
 uv run --locked --no-sync python -X utf8 tools/probes/probe_anthropic_main_chat.py --live --credentials-env .env --output output/anthropic-probe.json
 ```
 
-Only `ANTHROPIC_API_KEY` is read from the credentials file, and it is never
-printed or written to the report. `--efforts`, `--json-efforts` and
-`--planner-efforts` choose the effort levels, `--chat-turns` and `--json-turns`
-shorten a run, and `--max-requests` caps it. The report's `summary` holds the
-figures above per run; its rows keep the synthetic inputs and the replies.
+Only `ANTHROPIC_API_KEY` is read from the credentials file, and it stays out of
+the output and the report. `--help` lists the options for effort levels, run
+length and a request cap. The report's rows keep the synthetic inputs and the
+replies for reading individual turns.
 
 ### Auxiliary roles with Anthropic Main Chat
 

@@ -1,23 +1,15 @@
 """Opt-in real-API check of the Anthropic (Claude) Main Chat provider.
 
-CI covers this provider only with a mocked SDK. This probe sends synthetic
-frames through the production query callbacks in server/app.py
+Sends synthetic frames through the production query callbacks in server/app.py
 (``_query_cooperative_chat`` and the Work planner's ``_query_cooperative_work``)
-and llm.client.remote_llm_messages_query, the same path a running backend takes,
-and records what the mocks cannot show:
+and llm.client.remote_llm_messages_query, the path a running backend takes, and
+reports what the mocked CI tests cannot show: latency, thinking, stop reasons,
+caching and JSON validity per effort level. config/README.md ("Re-running the
+real-API check") describes the report, the command and the cost.
 
-- first-text latency (the ``[MODEL-LATENCY]`` first_text figure) and whether the
-  turn thought before its first text, per effort level;
-- stop reasons, cache-read tokens and token totals;
-- how often a JSON reply fails the production parser (planner-off role turns and
-  the Work planner's decision query);
-- that the request carries no sampling, ``thinking`` or format field.
-
-Without ``--live`` it builds every request and answers with canned replies, so
-the wiring can be checked for free. ``--live`` spends Anthropic API credit; see
-config/README.md ("Re-running the real-API check") for the command and cost.
-Only ANTHROPIC_API_KEY is read from ``--credentials-env``; it is never printed
-or written to the report.
+Without ``--live`` it answers with canned replies and costs nothing. ``--live``
+spends Anthropic API credit. Only ANTHROPIC_API_KEY is read from
+``--credentials-env``, and it stays out of the output and the report.
 """
 from __future__ import annotations
 
