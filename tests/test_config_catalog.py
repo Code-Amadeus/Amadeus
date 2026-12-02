@@ -280,7 +280,7 @@ def test_anthropic_group_declares_shared_key_defaults_and_effort_choices():
     values = catalog.read_catalog_environment(EnvironmentReader({}))
     assert values["ANTHROPIC_API_KEY"] == values["ANTHROPIC_BASE_URL"] == ""
     assert values["ANTHROPIC_MODEL_NAME"] == "claude-sonnet-5-5"
-    assert values["ANTHROPIC_EFFORT"] == "medium"
+    assert values["ANTHROPIC_EFFORT"] == "low"
     assert catalog.option_values(group["config"]["ANTHROPIC_EFFORT"]) == ("low", "medium", "high", "xhigh", "max")
     assert "anthropic" in catalog.option_values(catalog.configuration_field("LLM_PROVIDER"))
 

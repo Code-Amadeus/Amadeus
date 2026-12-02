@@ -936,7 +936,7 @@ def test_anthropic_refusal_fails_the_query_with_its_category(category, caplog):
         patch.object(client, "LLM_PROVIDER", "anthropic"),
         patch.object(client, "ANTHROPIC_API_KEY", "synthetic-secret"),
         patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
-        pytest.raises(client.ModelRefusalError) as refused,
+        pytest.raises(client.ModelStopError) as refused,
     ):
         client.remote_llm_messages_query(MESSAGES)
 
@@ -973,7 +973,7 @@ def test_anthropic_mid_stream_refusal_fails_after_the_stream_ends(caplog):
         patch.object(client, "LLM_PROVIDER", "anthropic"),
         patch.object(client, "ANTHROPIC_API_KEY", "synthetic-secret"),
         patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
-        pytest.raises(client.ModelRefusalError) as refused,
+        pytest.raises(client.ModelStopError) as refused,
     ):
         client.remote_llm_messages_query(MESSAGES, on_text=delivered.append)
 
@@ -984,6 +984,87 @@ def test_anthropic_mid_stream_refusal_fails_after_the_stream_ends(caplog):
     assert stream.consumed == len(events) + 1 and stream.closed
     assert len(calls) == 1 and calls[0]["stream"] is True and "fallbacks" not in calls[0]
     _assert_refusal_logged_privately(caplog, "bio")
+
+
+def _assert_budget_stop_logged_privately(caplog):
+    from llm import client
+
+    logged = [record.getMessage() for record in caplog.records
+              if record.name == client.__name__ and record.levelno >= logging.WARNING]
+    assert len(logged) == 1
+    assert "anthropic" in logged[0] and "max_tokens" in logged[0] and "900" in logged[0]
+    for private in ("synthetic-secret", "Current fact", "Return JSON.", "private reasoning"):
+        assert private not in caplog.text
+
+
+def test_anthropic_stream_that_thinks_away_the_budget_fails_before_any_text(caplog):
+    from anthropic.types import (
+        Message, RawContentBlockDeltaEvent, RawContentBlockStartEvent, RawContentBlockStopEvent,
+        RawMessageStartEvent, ThinkingBlock, ThinkingDelta, Usage,
+    )
+    from llm import client
+
+    # Thinking counts toward max_tokens: a turn that thinks first can stop at
+    # the budget with nothing to speak. That fails like a refusal does.
+    events = [
+        RawMessageStartEvent(type="message_start", message=Message(
+            id="msg_thought", type="message", role="assistant", content=[],
+            model="claude-response-model", stop_reason=None, stop_sequence=None,
+            usage=Usage(input_tokens=5, output_tokens=1))),
+        RawContentBlockStartEvent(type="content_block_start", index=0,
+            content_block=ThinkingBlock(type="thinking", thinking="", signature="")),
+        RawContentBlockDeltaEvent(type="content_block_delta", index=0,
+            delta=ThinkingDelta(type="thinking_delta", thinking="private reasoning")),
+        RawContentBlockStopEvent(type="content_block_stop", index=0),
+        *_anthropic_stream_end("max_tokens"),
+    ]
+    stream = _Stream(events)
+    calls = []
+    delivered = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return stream
+
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_API_KEY", "synthetic-secret"),
+        patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
+        pytest.raises(client.ModelStopError) as stopped,
+    ):
+        client.remote_llm_messages_query(MESSAGES, max_tokens=900, on_text=delivered.append)
+
+    assert stopped.value.provider == "anthropic" and stopped.value.stop_reason == "max_tokens"
+    assert "anthropic" in str(stopped.value) and "max_tokens" in str(stopped.value)
+    assert delivered == []
+    assert stream.closed
+    assert len(calls) == 1
+    _assert_budget_stop_logged_privately(caplog)
+
+
+def test_anthropic_reply_that_thinks_away_the_budget_fails_before_any_text(caplog):
+    from llm import client
+
+    calls = []
+    blocks = [SimpleNamespace(type="thinking", thinking="private reasoning")]
+    sdk = _anthropic_sdk(calls, blocks=blocks)
+    create = sdk.messages.create
+    sdk.messages.create = lambda **kwargs: SimpleNamespace(
+        **{**vars(create(**kwargs)), "stop_reason": "max_tokens"})
+
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "ANTHROPIC_API_KEY", "synthetic-secret"),
+        patch.object(client, "anthropic_client", sdk),
+        pytest.raises(client.ModelStopError) as stopped,
+    ):
+        client.remote_llm_messages_query(MESSAGES, max_tokens=900, json_output=True)
+
+    assert stopped.value.stop_reason == "max_tokens"
+    assert len(calls) == 1
+    _assert_budget_stop_logged_privately(caplog)
 
 
 # Anthropic reports uncached, cache-write and cache-read input separately; the
@@ -1161,7 +1242,7 @@ def test_anthropic_refusal_reports_usage_before_failing(streaming):
         patch.object(client, "LLM_PROVIDER", "anthropic"),
         patch.object(client, "ANTHROPIC_MODEL_NAME", "claude-setting"),
         patch.object(client, "anthropic_client", SimpleNamespace(messages=SimpleNamespace(create=create))),
-        pytest.raises(client.ModelRefusalError) as refused,
+        pytest.raises(client.ModelStopError) as refused,
     ):
         client.remote_llm_messages_query(
             MESSAGES, turn_id="usage-turn", usage_observer=observe,

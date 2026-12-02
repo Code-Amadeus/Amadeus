@@ -20,7 +20,6 @@ from contextlib import ExitStack, closing
 from typing import Any, Callable, Mapping
 
 import requests
-from anthropic import Anthropic
 from openai import OpenAI
 
 from config.settings import (
@@ -44,13 +43,23 @@ from llm.local_backends import local_chat_url, require_llama_message_capacity
 logger = logging.getLogger(__name__)
 
 
-class ModelRefusalError(RuntimeError):
-    """The model declined the request; the turn fails with no retry or fallback."""
+class ModelStopError(RuntimeError):
+    """The model stopped without a usable reply; the turn fails with no retry or fallback.
 
-    def __init__(self, provider: str, category: str | None):
+    A refusal fails whatever text came first. ``max_tokens`` fails only when no
+    text came: thinking counts toward the budget, so a turn that thinks first
+    can spend all of it and leave nothing to speak.
+    """
+
+    def __init__(self, provider: str, stop_reason: str, category: str | None = None):
         self.provider = provider
+        self.stop_reason = stop_reason
         self.category = category
-        super().__init__(f"{provider} model refused the request (category: {category})")
+        if stop_reason == "refusal":
+            message = f"{provider} model refused the request (category: {category})"
+        else:
+            message = f"{provider} model stopped at {stop_reason} before any text"
+        super().__init__(message)
 
 
 # ===== 运行时状态 =====
@@ -145,6 +154,9 @@ def init_llm_client():
 
     elif LLM_PROVIDER == "anthropic":
         logger.info("Initializing Anthropic LLM client: %s", ANTHROPIC_MODEL_NAME)
+        # Imported only when selected, as boto3 is for Bedrock.
+        from anthropic import Anthropic
+
         # Pass both host settings explicitly. Left unset, the SDK would read
         # ANTHROPIC_BASE_URL itself, where a cleared desktop field is "".
         anthropic_client = Anthropic(
@@ -478,7 +490,12 @@ def remote_llm_messages_query(
             # logged (no content, no explanation text, no key).
             category = getattr(stop_details, "category", None)
             logger.warning("Model refusal: provider=%s category=%s", selected_provider, category)
-            raise ModelRefusalError(selected_provider, category)
+            raise ModelStopError(selected_provider, finish_reason, category)
+        if finish_reason == "max_tokens" and not content.strip():
+            logger.warning(
+                "Model stopped before any text: provider=%s stop_reason=%s max_tokens=%s",
+                selected_provider, finish_reason, request["max_tokens"])
+            raise ModelStopError(selected_provider, finish_reason)
     elif selected_provider == "gemini":
         if gemini_model is None:
             gemini_model = init_llm_client()

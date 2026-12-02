@@ -198,7 +198,7 @@ settings; all apply on backend restart:
 | `ANTHROPIC_API_KEY` | empty | Secret. Also used by the ACP Claude preset; it moved here from the retired ACP credentials group and is now an ordinary persisted backend setting. The variable name is unchanged, so an existing `.env` line or saved desktop secret keeps working without migration. As before the move, a changed key applies after a backend restart. |
 | `ANTHROPIC_BASE_URL` | empty | Empty means the official Anthropic endpoint. The host always passes the resolved URL, so the SDK never reads the variable on its own. |
 | `ANTHROPIC_MODEL_NAME` | `claude-sonnet-5-5` | Any Claude 4.7-generation or later model. A per-call model override wins. |
-| `ANTHROPIC_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. |
+| `ANTHROPIC_EFFORT` | `low` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. The `low` default matches the other providers' minimal reasoning (DeepSeek disables thinking; OpenAI sends `reasoning_effort="low"`): Main Chat replies are spoken, and a turn that thinks first delays the first voice. |
 
 Every model gets one request shape: the leading system message as top-level
 `system`, sent as one text block that carries the prompt-cache breakpoint
@@ -210,8 +210,9 @@ included, so a breakpoint there (top-level automatic caching) would be written
 on every turn and never read. The provider never sends
 `temperature`, `top_p`, `top_k`, `thinking`, an assistant prefill,
 `response_format`, `output_config.format`, a forced `tool_choice` or server-side
-`fallbacks`; the caller's temperature is accepted and ignored, and each model
-keeps its default thinking behaviour. JSON is requested by the prompt only:
+`fallbacks`; the caller's temperature is accepted and ignored, so
+`COOPERATIVE_CHAT_TEMPERATURE` has no effect, and each model keeps its default
+thinking behaviour. JSON is requested by the prompt only:
 `json_output` adds nothing to the request, and Main Chat's coordination contract
 already states the `{"action":...,"say":...}` reply shape. The reply is the
 concatenation of the response's text blocks. A streaming caller gets one
@@ -220,13 +221,21 @@ non-text deltas are skipped. Image input is not supported yet; visual context
 takes the text-only notice path.
 
 When Claude declines a request (`stop_reason: "refusal"`), the turn fails with a
-`ModelRefusalError` that names the provider and the refusal category, taken
+`ModelStopError` that names the provider and the refusal category, taken
 as-is from the API's `stop_details` (it may be null). Nothing is retried and no fallback model is used. On
 a streaming request the error is raised once the stream has ended and been
 closed; text already delivered stays delivered. The log records one warning
 with the provider and category only, never the message content, the refusal
-explanation or the key. Other stop reasons, such as `end_turn` and
-`max_tokens`, return the text as usual and are reported as `finish_reason`.
+explanation or the key.
+
+Thinking counts toward `max_tokens`, which is 900 for Main Chat
+(`COOPERATIVE_CHAT_QUERY_MAX_TOKENS`) and for the Work planner's decision query.
+A turn that thinks first can therefore stop at `max_tokens` before writing any
+text. That turn fails the same way: a `ModelStopError` with stop reason
+`max_tokens`, no retry, and one warning naming the provider, the stop reason and
+the budget. A turn that stops at `max_tokens` after some text, and other stop
+reasons such as `end_turn`, return the text as usual and are reported as
+`finish_reason`.
 
 Prompt caching is on by default and needs no setting. A caller that passes a
 `usage_observer` receives the same `started` and `usage` events as on other
@@ -236,7 +245,7 @@ are the cache reads, output tokens are the output tokens, and reasoning tokens
 are unknown. Usage comes from the message on the non-streaming path and from
 `message_start` plus the cumulative `message_delta` on the streaming path;
 missing or malformed counts produce no `usage` event. A refused request still
-reports its usage before the turn fails with `ModelRefusalError`. A repeated turn should show
+reports its usage before the turn fails with `ModelStopError`. A repeated turn should show
 non-zero cached input tokens once the system prompt passes the model's minimum
 cacheable length; zero on a repeat within the cache lifetime (five minutes)
 means the system prompt changed between turns.

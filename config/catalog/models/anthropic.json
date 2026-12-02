@@ -52,7 +52,7 @@
         "en-US": "Effort",
         "zh-CN": "推理强度"
       },
-      "default": "medium",
+      "default": "low",
       "options": [
         "low",
         "medium",

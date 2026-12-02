@@ -665,8 +665,8 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 - `ANTHROPIC_BASE_URL`：可选；留空使用官方端点，也可以填写兼容网关。
 - `ANTHROPIC_MODEL_NAME`：自由填写，默认 `claude-sonnet-5-5`。只支持 Claude 4.7
   代及之后的模型；更早的模型会拒绝这一请求形状。
-- `ANTHROPIC_EFFORT`：`low`、`medium`（默认）、`high`、`xhigh` 或 `max`；
-  强度越高，回复越深入，延迟和费用也越高。
+- `ANTHROPIC_EFFORT`：`low`（默认）、`medium`、`high`、`xhigh` 或 `max`；
+  强度越高，回复越深入，延迟和费用也越高，Claude 也更常先思考再说话，首句语音会更晚。
 
 系统提示（人设与协调契约）的提示词缓存默认开启；每轮的帧（含历史）不缓存。
 重复的轮次应当向用量观察者报告缓存读取 token，
@@ -677,6 +677,7 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 [配置说明](config/README.md#anthropic-claude-main-chat)。
 
 如果 Claude 拒绝某个请求，这一轮会明确失败，错误中写明拒绝类别，日志中也会记录该类别。
+如果某一轮在写出任何文本之前就把回复预算全部用于思考，也会同样明确失败。
 Amadeus 不会重试请求，也不会改用备用模型。
 
 Claude 只承担主 Chat，辅助角色不会调用它。请填写 `DEEPSEEK_API_KEY`，并把每个辅助角色的

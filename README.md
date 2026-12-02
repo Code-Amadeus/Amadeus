@@ -763,8 +763,9 @@ and fill the **Anthropic (Claude)** model group, then restart the backend:
 - `ANTHROPIC_MODEL_NAME`: free text, default `claude-sonnet-5-5`. Only Claude
   4.7-generation and later models are supported; older models reject the
   request shape.
-- `ANTHROPIC_EFFORT`: `low`, `medium` (default), `high`, `xhigh` or `max`;
-  higher effort gives deeper replies at more latency and cost.
+- `ANTHROPIC_EFFORT`: `low` (default), `medium`, `high`, `xhigh` or `max`;
+  higher effort gives deeper replies at more latency and cost, and Claude more
+  often thinks before it speaks, which delays the first voice.
 
 Prompt caching of the system prompt (persona and coordination contract) is on
 by default; the per-turn frame, history included, is not cached. A repeated turn
@@ -777,8 +778,9 @@ needed. Claude receives text only: an attached image produces the standard
 [configuration guide](config/README.md#anthropic-claude-main-chat).
 
 If Claude refuses a request, the turn fails visibly with an error naming the
-refusal category, which is also written to the log. Amadeus does not retry the
-request or switch to a fallback model.
+refusal category, which is also written to the log. A turn that spends its whole
+reply budget thinking before it writes any text fails visibly the same way.
+Amadeus does not retry the request or switch to a fallback model.
 
 Claude serves Main Chat only; the auxiliary roles do not call it. Enter
 `DEEPSEEK_API_KEY` and set each auxiliary role's **Provider override** (or

@@ -712,7 +712,7 @@ export const catalogGroups: CatalogGroup[] = [
           "en-US": "Effort",
           "zh-CN": "推理强度"
         },
-        "default": "medium",
+        "default": "low",
         "options": [
           "low",
           "medium",
@@ -875,6 +875,10 @@ export const catalogGroups: CatalogGroup[] = [
         "title": {
           "en-US": "Role reply temperature",
           "zh-CN": "角色回复温度"
+        },
+        "description": {
+          "en-US": "Has no effect on the OpenAI and Anthropic providers, which send no sampling parameters.",
+          "zh-CN": "对 OpenAI 和 Anthropic provider 无效，它们不发送采样参数。"
         },
         "default": 0.7,
         "min": 0,
