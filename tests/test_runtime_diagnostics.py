@@ -87,7 +87,7 @@ def test_anthropic_sdk_is_imported_only_when_its_provider_is_selected():
     # when selected, so it can later move to an extra without code changes.
     probe = ("import sys; import llm.client as c; "
              "assert 'anthropic' not in sys.modules, 'imported at module load'; "
-             "c.LLM_PROVIDER = 'anthropic'; c.ANTHROPIC_API_KEY = 'synthetic-key'; c.init_llm_client(); "
+             "c.LLM_PROVIDER = 'anthropic'; c.ANTHROPIC_API_KEY = 'test-key'; c.init_llm_client(); "
              "assert 'anthropic' in sys.modules")
     result = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
