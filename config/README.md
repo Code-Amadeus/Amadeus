@@ -273,8 +273,8 @@ also records that each request carries only `model`, `system`, `messages`,
 Without `--live` it builds every request and answers with canned replies, which
 costs nothing; CI runs it this way. A live run spends Anthropic API credit; the
 default run (20 Main Chat turns at `low` and at `medium`, 8 planner-off role
-turns and 8 planner decisions, about 60 requests on `claude-sonnet-5-5`) cost
-about US$COST in December 2026. From the repository root:
+turns and 8 planner decisions, 63 requests on `claude-sonnet-5-5`) cost
+under US$0.60 in December 2026. From the repository root:
 
 ```powershell
 uv run --locked --no-sync python -X utf8 tools/probes/probe_anthropic_main_chat.py --live --credentials-env .env --output output/anthropic-probe.json
