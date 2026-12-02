@@ -229,7 +229,8 @@ with the provider and category only, never the message content, the refusal
 explanation or the key.
 
 Thinking counts toward `max_tokens`, which is 900 for Main Chat
-(`COOPERATIVE_CHAT_QUERY_MAX_TOKENS`) and for the Work planner's decision query.
+(`COOPERATIVE_CHAT_QUERY_MAX_TOKENS`) and for the Work planner's decision query
+(`CONTROL_DECISION_MAX_TOKENS`).
 A turn that thinks first can therefore stop at `max_tokens` before writing any
 text. That turn fails the same way: a `ModelStopError` with stop reason
 `max_tokens`, no retry, and one warning naming the provider, the stop reason and
@@ -264,7 +265,8 @@ side shows up only when someone with a key re-runs the real check. The probe
 `tools/probes/probe_anthropic_main_chat.py` sends synthetic frames through the
 production Main Chat and Work planner query callbacks in `server/app.py`, with
 the built-in persona and production call parameters, and reports first-text
-latency (p50/p90 of the `[MODEL-LATENCY]` first_text figure), how many turns
+latency (p50/p90 of the `[MODEL-LATENCY]` first_text figure; a streamed turn
+with no text counts at its full duration), how many turns
 thought and how many thought before their first text, stop reasons, cache-read
 tokens, token totals, and how many JSON replies fail the production parser. It
 also records that each request carries only `model`, `system`, `messages`,

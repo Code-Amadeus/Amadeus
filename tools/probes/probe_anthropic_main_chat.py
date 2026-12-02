@@ -200,13 +200,18 @@ def make_transport(live, kind, row, budget, client):
         row["temperature_passed"] = kwargs.get("temperature")
         row["streaming"] = kwargs.get("on_text") is not None
         row["messages_sha256"] = digest(messages)
-        budget.take()
-        if not live:
-            text = canned_reply(kind, row["json_output"])
-            if kwargs.get("on_text") is not None:
-                kwargs["on_text"](text)
-            return text
+        try:
+            budget.take()
+            if not live:
+                text = canned_reply(kind, row["json_output"])
+                if kwargs.get("on_text") is not None:
+                    kwargs["on_text"](text)
+                return text
+            return live_query(messages, kwargs)
+        finally:
+            _current.row = None
 
+    def live_query(messages, kwargs):
         def observe_usage(event):
             if event.get("kind") == "usage":
                 row["usage"] = event["usage"]
@@ -215,11 +220,8 @@ def make_transport(live, kind, row, budget, client):
             row["stop_reason"] = native.get("finish_reason")
             row["response_model"] = native.get("response_model")
 
-        try:
-            return client.remote_llm_messages_query(messages, **kwargs,
-                usage_observer=observe_usage, response_observer=observe_response)
-        finally:
-            _current.row = None
+        return client.remote_llm_messages_query(messages, **kwargs,
+            usage_observer=observe_usage, response_observer=observe_response)
     return transport
 
 
@@ -243,8 +245,11 @@ def parse_role_reply(raw, planner_on):
     return normalize_coordination_root(decoded)
 
 
-async def role_arm(args, report, save, *, effort, planner_on, turns, budget, client, live):
+async def role_arm(report, save, *, effort, planner_on, turns, budget, client, live):
+    from dataclasses import replace
     from unittest.mock import patch
+    from agent_host.provider_catalog import PI_MANIFEST
+    from agent_host.provider_roles import work_context_requirements, work_provider_roles
     from agent_host.provider_runtime import ProviderRuntime
     from core.chat_history_projection import project_completed_role_history
     from core.session_manager import ConversationHistory
@@ -262,6 +267,15 @@ async def role_arm(args, report, save, *, effort, planner_on, turns, budget, cli
     def forbid(*_args, **_kwargs):
         raise AssertionError("provider execution forbidden in this probe")
 
+    class InertRuntime(ProviderRuntime):
+        """The default install's Work Provider is known; nothing is started."""
+
+        def provider_manifests(self):
+            return (PI_MANIFEST,)
+
+        def get_manifest(self, provider):
+            return PI_MANIFEST if provider == PI_MANIFEST.provider_id else None
+
     def projected_history(history, turn_id):
         # The ingress projection, with only its Session source replaced.
         snapshot = ConversationHistory(character_id="kurisu")
@@ -275,9 +289,15 @@ async def role_arm(args, report, save, *, effort, planner_on, turns, budget, cli
         "planner": planner_on, "rows": []}
     report["arms"].append(arm)
     client.ANTHROPIC_EFFORT = effort
-    loop = CooperativeProviderLoop(ProviderRuntime(), capture, forbid, provider="pi",
-        context_requirements={}, persona=get_system_prompt("base"), owns_runtime=False,
-        work_proposals_only=planner_on)
+    runtime = InertRuntime()
+    # The same requirements the backend derives at startup, read-only for the
+    # role loop as in the Chat ingress.
+    requirements = work_context_requirements(runtime, roles=work_provider_roles(),
+        primary_policy={}, additional_policies={})
+    loop = CooperativeProviderLoop(runtime, capture, forbid, provider=PI_MANIFEST.provider_id,
+        context_requirements={provider: replace(value, workspace_access="read")
+            if value.workspace_access == "write" else value for provider, value in requirements.items()},
+        persona=get_system_prompt("base"), owns_runtime=False, work_proposals_only=planner_on)
     history = []
     try:
         for index, text in enumerate(turns):
@@ -288,7 +308,9 @@ async def role_arm(args, report, save, *, effort, planner_on, turns, budget, cli
                 messages, json_output = captured.messages, captured.json_output
             else:
                 raise AssertionError("production message capture was not reached")
-            row = {"turn": index, "user": text, "system_sha256": digest(messages[0]["content"])}
+            frame = json.loads(messages[-1]["content"])
+            row = {"turn": index, "user": text, "system_sha256": digest(messages[0]["content"]),
+                "delegate_providers": frame.get("available_delegate_providers")}
             arm["rows"].append(row)
             delivered = []
 
@@ -328,7 +350,7 @@ async def role_arm(args, report, save, *, effort, planner_on, turns, budget, cli
         await loop.close()
 
 
-async def planner_arm(args, report, save, *, effort, budget, client, live):
+async def planner_arm(report, save, *, effort, budget, client, live):
     from server.work_planner import RuntimeWorkPlanner
 
     class SyntheticCoordinator:
@@ -401,7 +423,10 @@ def summarize(report, prices):
     for arm in report["arms"]:
         rows = arm["rows"] if arm["kind"] != "planner" else [
             call for request in arm["rows"] for call in request["calls"]]
-        first = [row["latency_ms"]["first_text"] for row in rows if "first_text" in row.get("latency_ms", {})]
+        # A streamed turn that never produced text counts at its full duration,
+        # so a turn that thinks until it fails stays in the tail.
+        first = [row["latency_ms"]["first_text"] if "first_text" in row.get("latency_ms", {})
+            else row["elapsed_ms"] for row in rows if row.get("streaming") and "elapsed_ms" in row]
         for row in rows:
             for key, value in (row.get("usage") or {}).items():
                 if isinstance(value, int):
@@ -414,6 +439,8 @@ def summarize(report, prices):
             "thought_first": sum(thought_first(row) for row in rows),
             "first_text_ms_p50": nearest_rank(first, 0.5), "first_text_ms_p90": nearest_rank(first, 0.9),
             "first_text_ms_max": max(first) if first else None,
+            "no_text_turns": sum(bool(row.get("streaming")) and "first_text" not in row.get("latency_ms", {})
+                for row in rows),
             "output_tokens_max": max((row.get("usage") or {}).get("output_tokens") or 0 for row in rows) if rows else 0,
             "cache_read_requests": sum(bool((row.get("usage") or {}).get("cached_input_tokens")) for row in rows),
             "request_shape_minimal": all(set(row.get("request_keys", ALLOWED_REQUEST_KEYS)) <= ALLOWED_REQUEST_KEYS
@@ -479,13 +506,13 @@ async def evaluate(args):
 
     try:
         for effort in args.efforts:
-            await role_arm(args, report, save, effort=effort, planner_on=True,
+            await role_arm(report, save, effort=effort, planner_on=True,
                 turns=CHAT_TURNS[:args.chat_turns], budget=budget, client=client, live=args.live)
         for effort in args.json_efforts:
-            await role_arm(args, report, save, effort=effort, planner_on=False,
+            await role_arm(report, save, effort=effort, planner_on=False,
                 turns=JSON_TURNS[:args.json_turns], budget=budget, client=client, live=args.live)
         for effort in args.planner_efforts:
-            await planner_arm(args, report, save, effort=effort, budget=budget, client=client, live=args.live)
+            await planner_arm(report, save, effort=effort, budget=budget, client=client, live=args.live)
         report["status"] = "complete"
     except RuntimeError as exc:
         report["status"] = f"stopped: {exc}"

@@ -27,6 +27,8 @@ def test_probe_without_live_drives_the_production_callbacks_and_sends_nothing(tm
     json_rows = report["arms"][1]["rows"]
     assert [row["json_output"] for row in chat_rows] == [False, False]
     assert [row["json_output"] for row in json_rows] == [True, True]
+    # Frames name the default install's Work Provider, as the backend's do.
+    assert all(row["delegate_providers"] == ["pi"] for row in chat_rows + json_rows)
     assert by_kind["chat"]["parse_failures"] == by_kind["json_role"]["parse_failures"] == 0
     planner_calls = [call for request in report["arms"][2]["rows"] for call in request["calls"]]
     assert planner_calls and all(call["json_output"] for call in planner_calls)
