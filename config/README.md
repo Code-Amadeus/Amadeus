@@ -275,7 +275,7 @@ also records that each request carries only `model`, `system`, `messages`,
 Without `--live` it builds every request and answers with canned replies, which
 costs nothing; CI runs it this way. A live run spends Anthropic API credit; the
 default run (20 Main Chat turns at `low` and at `medium`, 8 planner-off role
-turns and 8 planner decisions, 63 requests on `claude-sonnet-5-5`) cost
+turns and 8 planner decisions, about 64 requests on `claude-sonnet-5-5`) cost
 under US$0.60 in December 2026. From the repository root:
 
 ```powershell
