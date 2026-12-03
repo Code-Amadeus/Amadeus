@@ -141,7 +141,10 @@ readiness, and `streaming` is either a boolean or an implementation function.
 Entry points are resolved lazily; listing backends never constructs a model.
 The implementation owns protocol validation and optional dependency checks.
 Add backend-specific tests, then regenerate; no central backend switch or
-Settings allowlist needs editing. New env sections are appended automatically.
+Settings allowlist needs editing. A new env section is placed beside the nearest
+catalog group from the same directory that already has one, in file-name order:
+after the preceding group, else before the following one, else at the end of the
+file. Existing sections keep their place.
 
 This is an internal catalog of packaged application data, not an extension
 manifest loader. Third-party code still needs the extension host's lifecycle
