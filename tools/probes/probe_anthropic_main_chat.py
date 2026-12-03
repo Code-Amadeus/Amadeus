@@ -168,13 +168,21 @@ class ObservedMessages:
         return result
 
 
+class BudgetExhausted(Exception):
+    """The --max-requests cap stopped the run before this request was sent."""
+
+
 class Budget:
     def __init__(self, limit):
-        self.limit, self.used = limit, 0
+        self.limit, self.used, self.exhausted = limit, 0, False
 
     def take(self):
         if self.used >= self.limit:
-            raise RuntimeError("probe request budget exhausted")
+            # Kept as a flag too: the production planner owner turns a failed
+            # query into an "unavailable" plan, so the exception never reaches
+            # the planner arm.
+            self.exhausted = True
+            raise BudgetExhausted(f"request budget exhausted (--max-requests {self.limit})")
         self.used += 1
 
 
@@ -326,6 +334,9 @@ async def role_arm(report, save, *, effort, planner_on, turns, budget, client, l
                 if say:
                     history.extend([{"role": "user", "content": text},
                         {"role": "assistant", "content": say}])
+            except BudgetExhausted:
+                arm["rows"].remove(row)  # never sent: out of every statistic
+                raise
             except Exception as exc:  # recorded, never retried
                 row["error"] = type(exc).__name__
                 row["error_detail"] = str(exc)[:200]
@@ -380,6 +391,9 @@ async def planner_arm(report, save, *, effort, budget, client, live):
             started = time.perf_counter()
             try:
                 raw = await work_query(messages)
+            except BudgetExhausted:
+                request["calls"].remove(row)  # never sent: out of every statistic
+                raise
             except Exception as exc:
                 row["error"] = type(exc).__name__
                 row["error_detail"] = str(exc)[:200]
@@ -401,6 +415,13 @@ async def planner_arm(report, save, *, effort, budget, client, live):
         planner = RuntimeWorkPlanner(coordinator=SyntheticCoordinator(), query=query, provider="pi")
         plan = await planner(ingress, f"anthropic-planner-{effort}-{index}",
             {"source_user_text": text}, None)
+        if budget.exhausted:
+            # The plan reflects the cap, not the model; any calls already sent
+            # stay in the statistics.
+            if not request["calls"]:
+                arm["rows"].remove(request)
+            save()
+            raise BudgetExhausted(f"request budget exhausted (--max-requests {budget.limit})")
         request.update(status=plan.status, reason=str(plan.reason or "")[:200],
             operations=len(plan.operations))
         save()
@@ -439,7 +460,8 @@ def summarize(report, prices):
                 for row in rows)}
         if arm["kind"] == "planner":
             entry["invalid_json"] = sum(row.get("json") not in (None, "ok") for row in rows)
-            entry["plan_status"] = dict(Counter(request.get("status") for request in arm["rows"]))
+            entry["plan_status"] = dict(Counter(request["status"] for request in arm["rows"]
+                if "status" in request))
         else:
             entry["parse_failures"] = sum(row.get("parse") not in (None, "ok") for row in rows)
         summary.append(entry)
@@ -506,7 +528,7 @@ async def evaluate(args):
         for effort in args.planner_efforts:
             await planner_arm(report, save, effort=effort, budget=budget, client=client, live=args.live)
         report["status"] = "complete"
-    except RuntimeError as exc:
+    except BudgetExhausted as exc:
         report["status"] = f"stopped: {exc}"
     finally:
         report["requests"] = budget.used

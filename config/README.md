@@ -295,8 +295,10 @@ uv run --locked --no-sync python -X utf8 tools/probes/probe_anthropic_main_chat.
 
 Only `ANTHROPIC_API_KEY` is read from the credentials file, and it stays out of
 the output and the report. `--help` lists the options for effort levels, run
-length and a request cap. The report's rows keep the synthetic inputs and the
-replies for reading individual turns.
+length and a request cap. A run that reaches the cap stops there: the report's
+`status` reads `stopped: ...`, the probe exits non-zero, and the request it
+did not send stays out of the rows and the summary. The report's rows keep the
+synthetic inputs and the replies for reading individual turns.
 
 ### Auxiliary roles with Anthropic Main Chat
 

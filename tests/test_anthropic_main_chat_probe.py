@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -36,3 +38,27 @@ def test_probe_without_live_drives_the_production_callbacks_and_sends_nothing(tm
     assert by_kind["planner"]["plan_status"] == {"ok": 8}
     assert "synthetic-secret" not in output.read_text(encoding="utf-8")
     assert "synthetic-secret" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(("arm_args", "kind"), [
+    (["--efforts", "low", "--chat-turns", "2", "--json-turns", "2"], "chat"),
+    # The production planner turns a failed query into an "unavailable" plan.
+    (["--efforts", "--json-efforts", "--planner-efforts", "low"], "planner"),
+])
+def test_an_exhausted_request_budget_stops_the_run_and_keeps_unsent_turns_out(tmp_path, arm_args, kind):
+    output = tmp_path / "probe.json"
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", "tools/probes/probe_anthropic_main_chat.py",
+         "--output", str(output), "--max-requests", "1", *arm_args],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=240)
+    assert result.returncode != 0, result.stdout[-2000:]
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["status"].startswith("stopped:") and report["requests"] == 1
+    # The run stops in the arm that hit the cap; later arms never start.
+    assert [arm["kind"] for arm in report["arms"]] == [kind]
+    (entry,) = report["summary"]
+    assert entry["requests"] == 1 and entry["errors"] == {}
+    rows = report["arms"][0]["rows"]
+    assert len(rows) == 1
+    if kind == "planner":
+        assert rows[0]["status"] == "ok" and entry["plan_status"] == {"ok": 1}
