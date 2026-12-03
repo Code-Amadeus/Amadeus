@@ -485,6 +485,7 @@ def remote_llm_messages_query(
 
             stream = anthropic_client.messages.create(**request, stream=True)
             content = _collect_text_stream(stream, extract, on_text)
+        # On delegate turns the handoff commits when the tag closes, before this final event.
         if finish_reason == "refusal":
             # Fail the turn visibly; the category is the only refusal fact
             # logged (no content, no explanation text, no key).
