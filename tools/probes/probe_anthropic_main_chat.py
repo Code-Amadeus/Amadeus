@@ -174,15 +174,16 @@ class BudgetExhausted(Exception):
 
 class Budget:
     def __init__(self, limit):
-        self.limit, self.used, self.exhausted = limit, 0, False
+        self.limit, self.used, self.exhausted = limit, 0, None
 
     def take(self):
         if self.used >= self.limit:
-            # Kept as a flag too: the production planner owner turns a failed
-            # query into an "unavailable" plan, so the exception never reaches
-            # the planner arm.
-            self.exhausted = True
-            raise BudgetExhausted(f"request budget exhausted (--max-requests {self.limit})")
+            # Kept on the budget too: the production planner owner turns a
+            # failed query into an "unavailable" plan, so the exception never
+            # reaches the planner arm.
+            self.exhausted = BudgetExhausted(
+                f"request budget exhausted (--max-requests {self.limit})")
+            raise self.exhausted
         self.used += 1
 
 
@@ -421,7 +422,7 @@ async def planner_arm(report, save, *, effort, budget, client, live):
             if not request["calls"]:
                 arm["rows"].remove(request)
             save()
-            raise BudgetExhausted(f"request budget exhausted (--max-requests {budget.limit})")
+            raise budget.exhausted
         request.update(status=plan.status, reason=str(plan.reason or "")[:200],
             operations=len(plan.operations))
         save()
