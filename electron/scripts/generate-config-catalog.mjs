@@ -204,7 +204,24 @@ env = env.replace(block, (_, id) => {
   const group = groups.find(group => group.id === id)
   return group ? renderGroup(group) : ''
 })
-for (const group of groups) if (!seen.has(group.id)) env += `\n${renderGroup(group)}`
+// A new group lands beside its nearest placed sibling (in file-name order) from the same catalog
+// directory: after the preceding one, else before the following one, else at the end. Existing
+// blocks never move.
+for (const [index, group] of groups.entries()) {
+  if (seen.has(group.id)) continue
+  const siblings = [...groups.keys()].filter(other => seen.has(groups[other].id) && path.dirname(files[other]) === path.dirname(files[index]))
+  const previous = siblings.findLast(other => other < index)
+  const anchor = groups[previous ?? siblings.find(other => other > index)]
+  const match = anchor && [...env.matchAll(block)].find(([, id]) => id === anchor.id)
+  const rendered = renderGroup(group)
+  if (!match) env += `\n${rendered}`
+  else if (previous === undefined) env = `${env.slice(0, match.index)}${rendered}\n${env.slice(match.index)}`
+  else {
+    const end = match.index + match[0].length
+    env = `${env.slice(0, end)}\n${rendered}${env.slice(end)}`
+  }
+  seen.add(group.id)
+}
 // Keep the public Python facade statically visible without handwritten bindings.
 const bindings = groups.flatMap(group => Object.entries(group.config))
   .filter(([, field]) => (field.scope ?? 'backend') === 'backend' && !field.computed_default)
