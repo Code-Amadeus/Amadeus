@@ -251,7 +251,8 @@ Prompt caching is on by default and needs no setting. A caller that passes a
 providers, with Anthropic usage mapped into the provider-neutral record: input
 tokens are uncached + cache-write + cache-read input tokens, cached input tokens
 are the cache reads, output tokens are the output tokens, and reasoning tokens
-are unknown. Usage comes from the message on the non-streaming path and from
+are the thinking tokens (`output_tokens_details.thinking_tokens`, part of the
+output tokens), or unknown when the API omits them. Usage comes from the message on the non-streaming path and from
 `message_start` plus the cumulative `message_delta` on the streaming path;
 missing or malformed counts produce no `usage` event. A refused request still
 reports its usage before the turn fails with `ModelStopError`. A repeated turn should show
@@ -278,7 +279,8 @@ gives, per effort level and consumer:
 - first-text latency p50/p90, from the `[MODEL-LATENCY]` first_text figure (a
   streamed turn with no text counts at its full duration);
 - how many turns thought, and how many thought before their first text;
-- stop reasons, cache-read tokens and token totals;
+- stop reasons, cache-read tokens and token totals, thinking tokens included as
+  `reasoning_tokens`;
 - how many JSON replies fail the production parser;
 - whether every request kept the minimal shape above.
 

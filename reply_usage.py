@@ -32,7 +32,7 @@ def anthropic_token_usage(*reports: Any) -> dict[str, int | None] | None:
     """Map Anthropic usage; a later cumulative stream report overrides earlier fields."""
     values = {}
     for raw in reports:
-        for field in _ANTHROPIC_FIELDS:
+        for field in (*_ANTHROPIC_FIELDS, "output_tokens_details"):
             value = getattr(raw, field, None)
             if value is not None:
                 values[field] = value
@@ -43,7 +43,9 @@ def anthropic_token_usage(*reports: Any) -> dict[str, int | None] | None:
         "input_tokens": uncached + cache_write + cache_read,
         "cached_input_tokens": cache_read,
         "output_tokens": output,
-        "reasoning_tokens": None,
+        # Thinking tokens are billed as output tokens.
+        "reasoning_tokens": _bounded_integer(
+            getattr(values.get("output_tokens_details"), "thinking_tokens", None), output),
     }
 
 

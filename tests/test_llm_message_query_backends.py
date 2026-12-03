@@ -1069,6 +1069,7 @@ def test_anthropic_reply_that_thinks_away_the_budget_fails_before_any_text(caplo
 
 # Anthropic reports uncached, cache-write and cache-read input separately; the
 # neutral record counts all three as input and the cache reads as cached input.
+# Without output_tokens_details, reasoning tokens are unknown.
 ANTHROPIC_USAGE = dict(input_tokens=7, cache_creation_input_tokens=11, cache_read_input_tokens=13)
 NEUTRAL_USAGE = {"input_tokens": 31, "cached_input_tokens": 13, "output_tokens": 17, "reasoning_tokens": None}
 
@@ -1152,6 +1153,40 @@ def test_anthropic_stream_usage_reaches_the_usage_observer_once(cumulative_input
     report = receipt.report()
     assert (report["attempts"], report["known"], report["usage"]) == (1, 1, NEUTRAL_USAGE)
     assert stream.closed
+
+
+@pytest.mark.parametrize(("streaming", "thinking", "reasoning"), [
+    (False, 5, 5), (True, 5, 5),
+    # Thinking counts toward output tokens; a larger count is malformed.
+    (False, 18, None),
+], ids=["message", "stream", "exceeds-output"])
+def test_anthropic_thinking_tokens_are_reported_as_reasoning_tokens(streaming, thinking, reasoning):
+    from anthropic.types import MessageDeltaUsage, OutputTokensDetails, Usage
+    from llm import client
+
+    details = OutputTokensDetails(thinking_tokens=thinking)
+    if streaming:
+        # message_delta's cumulative count overrides message_start's.
+        stream = _anthropic_usage_stream(
+            Usage(**ANTHROPIC_USAGE, output_tokens=1,
+                  output_tokens_details=OutputTokensDetails(thinking_tokens=0)),
+            MessageDeltaUsage(output_tokens=17, output_tokens_details=details))
+        sdk = SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: stream))
+    else:
+        sdk = _anthropic_sdk([], usage=Usage(**ANTHROPIC_USAGE, output_tokens=17,
+                                             output_tokens_details=details))
+    events = []
+    with (
+        patch.object(client, "LLM_PROVIDER", "anthropic"),
+        patch.object(client, "anthropic_client", sdk),
+    ):
+        assert client.remote_llm_messages_query(
+            MESSAGES, model="claude-override", turn_id="usage-turn",
+            on_text=(lambda _text: None) if streaming else None,
+            usage_observer=events.append) == "SET"
+
+    assert _usage_events(events, "claude-override") == (
+        ["started", "usage"], [{**NEUTRAL_USAGE, "reasoning_tokens": reasoning}])
 
 
 @pytest.mark.parametrize("streaming", [False, True])
