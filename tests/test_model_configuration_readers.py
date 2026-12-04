@@ -41,3 +41,45 @@ def test_invalid_local_type_cannot_partially_change_provider():
     with pytest.raises(ValueError, match="unsupported local LLM type"):
         client.configure(llm_provider="local", local_llm_type="invalid")
     assert (client.LLM_PROVIDER, settings.LLM_PROVIDER, client.LOCAL_LLM_TYPE) == before
+
+
+def test_anthropic_selection_reaches_readers_and_leaves_openai_family_clients(monkeypatch):
+    stale = object()
+    monkeypatch.setattr(client, "llm_client", stale)
+    monkeypatch.setattr(client, "anthropic_client", None)
+    client.configure(llm_provider="deepseek")
+    client.configure(llm_provider="anthropic")
+    assert client.LLM_PROVIDER == settings.LLM_PROVIDER == work_observer_llm._provider() == "anthropic"
+    # Anthropic owns its own SDK client; the previous service's client is dropped.
+    assert client.llm_client is None and client.anthropic_client is None
+
+
+def test_anthropic_main_chat_leaves_auxiliary_roles_on_their_own_providers(monkeypatch):
+    from server.auip_b2_role_llm import has_b2_role_model_config
+    from server.auip_participant_llm import has_auip_participant_llm_config
+    from server.auip_role_authorizer_llm import has_auip_role_authorizer_config
+
+    def auip_gates():
+        return (
+            auip_narration_llm.has_auip_narration_llm_config(),
+            has_b2_role_model_config(),
+            has_auip_participant_llm_config(),
+            has_auip_role_authorizer_config(),
+        )
+
+    monkeypatch.setattr(settings, "AUIP_ACTION_PROVIDER", "")
+    client.configure(llm_provider="anthropic")
+    # No override and no DeepSeek key: an OpenAI key alone is not used, the
+    # Work observer has no model provider, and every AUIP model gate is off.
+    assert work_observer_llm._provider() == "anthropic"
+    assert auip_gates() == (False, False, False, False)
+
+    # A DeepSeek key alone moves the Work observer to DeepSeek; AUIP stays off.
+    monkeypatch.setattr(settings, "DEEPSEEK_API_KEY", "test")
+    assert work_observer_llm._provider() == "deepseek"
+    assert auip_gates() == (False, False, False, False)
+
+    # The documented fix: a DeepSeek override turns the AUIP lanes back on.
+    monkeypatch.setattr(settings, "AUIP_NARRATION_PROVIDER", "deepseek")
+    monkeypatch.setattr(settings, "AUIP_ACTION_PROVIDER", "deepseek")
+    assert auip_gates() == (True, True, True, True)
