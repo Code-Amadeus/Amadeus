@@ -107,21 +107,25 @@ async def test_explicit_lifecycle_receipts_conflicts_and_restart(host):
 async def test_same_process_restart_joins_a_store_release_that_outlasts_bounded_close(host, monkeypatch):
     # A slow runner can keep the core owner past close()'s UI bound. Reopening
     # the same store in one process must join the release with wait_closed().
-    released = threading.Event()
+    allow_release = threading.Event()
     store = host.service._store
     real_close = store.close
     def slow_close():
-        assert released.wait(3)
+        assert allow_release.wait(3)
         real_close()
     monkeypatch.setattr(store, "close", slow_close)
-    await host.service.close()
-    assert not host.service._close_task.done()
-    early = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
-    early.start()
-    await early._startup
-    assert early._store is None and early._state == "unavailable"
-    await early.wait_closed()
-    released.set()
+    try:
+        await host.service.close()
+        assert not host.service._close_task.done()
+        with pytest.raises(eidema.MemoryConflict, match="store_already_owned"):
+            eidema.MemoryStore(host.config.db_path)
+        early = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
+        early.start()
+        await early._startup
+        assert early._store is None and early._state == "unavailable"
+        await early.wait_closed()
+    finally:
+        allow_release.set()
     await host.service.wait_closed()
     restarted = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
     restarted.start()
