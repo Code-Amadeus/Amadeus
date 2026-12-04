@@ -25,6 +25,7 @@ from openai import OpenAI
 from config.settings import (
     DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL_NAME,
     OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL_NAME,
+    ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL_NAME, ANTHROPIC_EFFORT,
     GEMINI_API_KEY, GEMINI_MODEL_NAME,
     AWS_BEDROCK_BEARER_TOKEN, AWS_BEDROCK_AUTH_MODE, AWS_BEDROCK_REGION,
     AWS_BEDROCK_MODEL_ID, AWS_BEDROCK_USE_INFERENCE_PROFILE,
@@ -35,15 +36,36 @@ from config.settings import (
     LOCAL_LLM_URL, LOCAL_LLM_LM_STUDIO_URL, LOCAL_LLM_OLLAMA_URL,
     LLM_PROVIDER as DEFAULT_LLM_PROVIDER,
 )
-from reply_usage import token_usage
+from reply_usage import anthropic_token_usage, token_usage
 from llm.gemini_client import create_gemini_client, generate_gemini_text
 from llm.local_backends import local_chat_url, require_llama_message_capacity
 
 logger = logging.getLogger(__name__)
 
+
+class ModelStopError(RuntimeError):
+    """The model stopped without a usable reply; the turn fails with no retry or fallback.
+
+    A refusal fails whatever text came first. ``max_tokens`` fails only when no
+    text came: thinking counts toward the budget, so a turn that thinks first
+    can spend all of it and leave nothing to speak.
+    """
+
+    def __init__(self, provider: str, stop_reason: str, category: str | None = None):
+        self.provider = provider
+        self.stop_reason = stop_reason
+        self.category = category
+        if stop_reason == "refusal":
+            message = f"{provider} model refused the request (category: {category})"
+        else:
+            message = f"{provider} model stopped at {stop_reason} before any text"
+        super().__init__(message)
+
+
 # ===== 运行时状态 =====
 LLM_PROVIDER: str = DEFAULT_LLM_PROVIDER
 llm_client = None
+anthropic_client = None
 gemini_model = None
 bedrock_http_client = None
 bedrock_runtime_client = None
@@ -88,7 +110,7 @@ def _openai_client_family(provider: str) -> str:
 
 def init_llm_client():
     """Initialize the appropriate LLM client based on LLM_PROVIDER."""
-    global llm_client, gemini_model, bedrock_http_client, bedrock_runtime_client
+    global llm_client, anthropic_client, gemini_model, bedrock_http_client, bedrock_runtime_client
 
     if LLM_PROVIDER in ("deepseek", "hybrid2"):
         logger.info("🚀 Initializing DeepSeek LLM client with connection pool")
@@ -129,6 +151,19 @@ def init_llm_client():
         )
         logger.info("OpenAI-compatible client initialized with connection pooling")
         return llm_client
+
+    elif LLM_PROVIDER == "anthropic":
+        logger.info("Initializing Anthropic LLM client: %s", ANTHROPIC_MODEL_NAME)
+        # Imported only when selected, as boto3 is for Bedrock.
+        from anthropic import Anthropic
+
+        # Pass both host settings explicitly. Left unset, the SDK would read
+        # ANTHROPIC_BASE_URL itself, where a cleared desktop field is "".
+        anthropic_client = Anthropic(
+            api_key=ANTHROPIC_API_KEY,
+            base_url=ANTHROPIC_BASE_URL or "https://api.anthropic.com",
+        )
+        return anthropic_client
 
     elif LLM_PROVIDER == "gemini":
         logger.info("Initializing Gemini LLM client")
@@ -252,7 +287,7 @@ def remote_llm_messages_query(
     separate. ``turn_id`` only correlates logs and is never sent as an SDK option.
     """
 
-    global llm_client, gemini_model
+    global llm_client, anthropic_client, gemini_model
     query_started = time.perf_counter()
     normalized = [
         {
@@ -391,6 +426,77 @@ def remote_llm_messages_query(
         content, response_model, response_id, finish_reason = (
             _openai_response_details(response, on_text=collector, on_usage=provider_usage)
         )
+    elif selected_provider == "anthropic":
+        if anthropic_client is None:
+            anthropic_client = init_llm_client()
+        requested_model = str(model or ANTHROPIC_MODEL_NAME)
+        mark_request_started()
+        # One request shape for every supported (4.7+) model. JSON comes from
+        # the prompt; sampling and thinking stay at each model's defaults.
+        # The cache breakpoint sits on the system prompt, the prefix repeated
+        # every turn. Main Chat's last message carries the whole per-turn frame,
+        # so an automatic breakpoint there would be written and never read.
+        request = dict(
+            model=requested_model,
+            system=[{
+                "type": "text",
+                "text": normalized[0]["content"],
+                "cache_control": {"type": "ephemeral"},
+            }],
+            messages=normalized[1:],
+            max_tokens=max(1, int(max_tokens)),
+            output_config={"effort": ANTHROPIC_EFFORT},
+            timeout=float(timeout),
+        )
+        stop_details = None
+        if on_text is None:
+            response = anthropic_client.messages.create(**request)
+            if usage_observer is not None and (
+                    usage := anthropic_token_usage(getattr(response, "usage", None))) is not None:
+                observe_usage("usage", usage)
+            content = "".join(block.text for block in response.content if block.type == "text")
+            response_model = response.model
+            response_id = response.id
+            finish_reason = response.stop_reason
+            stop_details = response.stop_details
+        else:
+            start_usage = None
+
+            def extract(event):
+                # Typed SDK events: message facts open and close the stream;
+                # only text deltas reach the consumer (thinking is skipped).
+                # hybrid_stream._extract_token parses raw Bedrock dicts and
+                # drops these facts, so it does not fit here.
+                nonlocal response_model, response_id, finish_reason, stop_details, start_usage
+                if event.type == "message_start":
+                    response_model, response_id = event.message.model, event.message.id
+                    start_usage = getattr(event.message, "usage", None)
+                elif event.type == "message_delta":
+                    finish_reason = event.delta.stop_reason
+                    stop_details = event.delta.stop_details
+                    # Input counts arrive with message_start; message_delta
+                    # carries cumulative counts that override them.
+                    if usage_observer is not None and (usage := anthropic_token_usage(
+                            start_usage, getattr(event, "usage", None))) is not None:
+                        observe_usage("usage", usage)
+                elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+                    return event.delta.text
+                return ""
+
+            stream = anthropic_client.messages.create(**request, stream=True)
+            content = _collect_text_stream(stream, extract, on_text)
+        # On delegate turns the handoff commits when the tag closes, before this final event.
+        if finish_reason == "refusal":
+            # Fail the turn visibly; the category is the only refusal fact
+            # logged (no content, no explanation text, no key).
+            category = getattr(stop_details, "category", None)
+            logger.warning("Model refusal: provider=%s category=%s", selected_provider, category)
+            raise ModelStopError(selected_provider, finish_reason, category)
+        if finish_reason == "max_tokens" and not content.strip():
+            logger.warning(
+                "Model stopped before any text: provider=%s stop_reason=%s max_tokens=%s",
+                selected_provider, finish_reason, request["max_tokens"])
+            raise ModelStopError(selected_provider, finish_reason)
     elif selected_provider == "gemini":
         if gemini_model is None:
             gemini_model = init_llm_client()

@@ -145,6 +145,21 @@ test('DeepSeek Flash is image-capable while DeepSeek Pro remains text-only', () 
   assert.match(proVisual.detail, /does not accept direct image input/)
 })
 
+test('Anthropic is a configured main-chat model that is text-only for visual context', () => {
+  const snapshot = configuredSnapshot()
+  snapshot.llm_provider = 'anthropic'
+  snapshot.vision_enabled = true
+  snapshot.vision_mode = 'on_demand'
+  snapshot.model_connections.push(group('anthropic', true, {}, { label: 'Anthropic (Claude)' }))
+  const chat = exports.buildSceneCapabilityProfiles(snapshot).find(profile => profile.id === 'chat')
+  const main = chat.capabilities.find(item => item.id === 'main_chat')
+  assert.equal(main.state, 'ready')
+  assert.match(main.implementation, /^Anthropic \(Claude\) · /)
+  const visual = chat.capabilities.find(item => item.id === 'chat_visual_context')
+  assert.equal(visual.state, 'attention')
+  assert.equal(visual.stateLabel, 'Text-only model')
+})
+
 test('Hybrid2 follows the selected DeepSeek model capability', () => {
   const snapshot = configuredSnapshot()
   snapshot.llm_provider = 'hybrid2'

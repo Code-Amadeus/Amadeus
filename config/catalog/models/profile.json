@@ -35,6 +35,13 @@
           }
         },
         {
+          "value": "anthropic",
+          "label": {
+            "en-US": "Anthropic (Claude)",
+            "zh-CN": "Anthropic (Claude)"
+          }
+        },
+        {
           "value": "gemini",
           "label": {
             "en-US": "Gemini",

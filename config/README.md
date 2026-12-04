@@ -141,7 +141,10 @@ readiness, and `streaming` is either a boolean or an implementation function.
 Entry points are resolved lazily; listing backends never constructs a model.
 The implementation owns protocol validation and optional dependency checks.
 Add backend-specific tests, then regenerate; no central backend switch or
-Settings allowlist needs editing. New env sections are appended automatically.
+Settings allowlist needs editing. A new env section is placed beside the nearest
+catalog group from the same directory that already has one, in file-name order:
+after the preceding group, else before the following one, else at the end of the
+file. Existing sections keep their place.
 
 This is an internal catalog of packaged application data, not an extension
 manifest loader. Third-party code still needs the extension host's lifecycle
@@ -186,6 +189,144 @@ head receives only a text acknowledgement hint. Images are attached to the
 current user turn, not stored in conversation history. The desktop image
 button follows the backend's selected-model capability; changing the model
 in startup settings requires restarting the backend.
+
+## Anthropic (Claude) Main Chat
+
+`LLM_PROVIDER=anthropic` runs Main Chat on the official `anthropic` SDK
+(pinned 2.x, API version `2026-10-21`). The `anthropic` model group holds its
+settings; all apply on backend restart:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | empty | Secret. Also used by the ACP Claude preset; it moved here from the retired ACP credentials group and is now an ordinary persisted backend setting. The variable name is unchanged, so an existing `.env` line or saved desktop secret keeps working without migration. As before the move, a changed key applies after a backend restart. |
+| `ANTHROPIC_BASE_URL` | empty | Empty means the official Anthropic endpoint. The host always passes the resolved URL, so the SDK never reads the variable on its own. |
+| `ANTHROPIC_MODEL_NAME` | `claude-sonnet-5-5` | Any Claude 4.7-generation or later model. A per-call model override wins. |
+| `ANTHROPIC_EFFORT` | `low` | `low`, `medium`, `high`, `xhigh` or `max`, sent as `output_config.effort`. The `low` default matches the other providers' minimal reasoning (DeepSeek disables thinking; OpenAI sends `reasoning_effort="low"`): Main Chat replies are spoken, and a turn that thinks first delays the first voice. |
+
+Every model gets one request shape:
+
+- `system`: the leading system message, as one text block carrying the
+  prompt-cache breakpoint (`cache_control: {"type": "ephemeral"}`). The
+  breakpoint sits on the system prompt because it is the prefix every turn
+  repeats. Main Chat's last message carries the whole per-turn frame, history
+  included, so a breakpoint there (top-level automatic caching) would be
+  written on every turn and never read.
+- `messages`: the remaining user/assistant messages, in order.
+- `max_tokens` and the timeout from the caller, and `output_config.effort` from
+  the setting.
+
+That is the whole request. Sampling parameters, `thinking`, an assistant
+prefill, `response_format`, `output_config.format`, a forced `tool_choice` and
+server-side `fallbacks` stay out, so each model keeps its default thinking, and
+the caller's temperature is accepted and ignored (`COOPERATIVE_CHAT_TEMPERATURE`
+has no effect). JSON is requested by the prompt only: `json_output` adds
+nothing, and Main Chat's coordination contract already states the
+`{"action":...,"say":...}` reply shape.
+
+The reply is the concatenation of the response's text blocks. A streaming caller
+gets one streaming request whose text deltas reach it as they arrive; thinking
+and other non-text deltas are skipped. Image input is not supported yet; visual context takes the
+text-only notice path.
+
+A turn that ends without a usable reply fails with `ModelStopError`, which names
+the provider and the stop reason. Nothing is retried and no fallback model is
+used, and the log records one warning with those facts only, never the message
+content or the key. Two stop reasons fail a turn:
+
+- `refusal`: Claude declined the request. The error and the warning carry the
+  refusal category, taken as-is from the API's `stop_details` (it may be null),
+  but not its explanation. On a streaming request the error is raised once the
+  stream has ended and been closed; text already delivered stays delivered.
+- `max_tokens` before any text. Thinking counts toward `max_tokens`, which is
+  900 for Main Chat (`COOPERATIVE_CHAT_QUERY_MAX_TOKENS`) and for the Work
+  planner's decision query (`CONTROL_DECISION_MAX_TOKENS`), so a turn that
+  thinks first can spend the budget and leave nothing to speak. The warning
+  names the budget.
+
+A turn that stops at `max_tokens` after some text, and every other stop reason,
+returns its text as usual, with the stop reason reported as `finish_reason`.
+
+Prompt caching is on by default and needs no setting. A caller that passes a
+`usage_observer` receives the same `started` and `usage` events as on other
+providers, with Anthropic usage mapped into the provider-neutral record: input
+tokens are uncached + cache-write + cache-read input tokens, cached input tokens
+are the cache reads, output tokens are the output tokens, and reasoning tokens
+are the thinking tokens (`output_tokens_details.thinking_tokens`, part of the
+output tokens), or unknown when the API omits them. Usage comes from the message on the non-streaming path and from
+`message_start` plus the cumulative `message_delta` on the streaming path;
+missing or malformed counts produce no `usage` event. A refused request still
+reports its usage before the turn fails with `ModelStopError`. A repeated turn should show
+non-zero cached input tokens once the system prompt passes the model's minimum
+cacheable length; zero on a repeat within the cache lifetime (five minutes)
+means the system prompt changed between turns.
+
+The settings and status surfaces list the Anthropic connection beside the other
+remote providers: it is configured when `ANTHROPIC_API_KEY` is set and active
+when `LLM_PROVIDER=anthropic`. The status payload carries only whether the key
+is configured, never its value. The connection is text-only: chat image support
+reports false, and the scene capability view marks visual context as a
+text-only model.
+
+### Re-running the real-API check
+
+CI exercises this provider only against a mocked SDK, so a change on the API
+side shows up only when someone with a key re-runs the real check. The probe
+`tools/probes/probe_anthropic_main_chat.py` sends synthetic frames through the
+production Main Chat and Work planner query callbacks in `server/app.py`, with
+the built-in persona and production call parameters. Its report's `summary`
+gives, per effort level and consumer:
+
+- first-text latency p50/p90, from the `[MODEL-LATENCY]` first_text figure (a
+  streamed turn with no text counts at its full duration);
+- how many turns thought, and how many thought before their first text;
+- stop reasons, cache-read tokens and token totals, thinking tokens included as
+  `reasoning_tokens`;
+- how many JSON replies fail the production parser;
+- whether every request kept the minimal shape above.
+
+Without `--live` the probe answers with canned replies and costs nothing; CI
+runs it this way, so its wiring stays current. A live run spends Anthropic API
+credit: the default run (20 Main Chat turns at `low` and at `medium`, 8
+planner-off role turns and 8 planner decisions, about 64 requests on
+`claude-sonnet-5-5`) cost under US$0.60 in December 2026. From the repository
+root:
+
+```powershell
+uv run --locked --no-sync python -X utf8 tools/probes/probe_anthropic_main_chat.py --live --credentials-env .env --output output/anthropic-probe.json
+```
+
+Only `ANTHROPIC_API_KEY` is read from the credentials file, and it stays out of
+the output and the report. `--help` lists the options for effort levels, run
+length and a request cap. A run that reaches the cap stops there: the report's
+`status` reads `stopped: ...`, the probe exits non-zero, and the request it
+did not send stays out of the rows and the summary. The report's rows keep the
+synthetic inputs and the replies for reading individual turns.
+
+### Auxiliary roles with Anthropic Main Chat
+
+The auxiliary roles keep their own OpenAI-SDK clients and call only DeepSeek or
+an OpenAI-compatible endpoint; none of them calls Claude. With
+`LLM_PROVIDER=anthropic` and the role's provider setting left empty, each role
+behaves as follows:
+
+| Role (desktop group) | Setting | Behaviour with no override |
+|---|---|---|
+| Work observer | `WORK_OBSERVER_PROVIDER` | Inherits `anthropic`, which it cannot call. It uses DeepSeek whenever `DEEPSEEK_API_KEY` is set; otherwise its model call is skipped and Work progress uses the deterministic observer decision. An OpenAI key alone is not used. |
+| AUIP narration | `AUIP_NARRATION_PROVIDER` | Inherits the Work observer setting, then Main Chat, so it resolves to `anthropic` and gates itself off, even with a DeepSeek key. Startup logs `AUIP narration requested but no configured narration model is available` and no application outcome is narrated. |
+| AUIP action decision (B2) | `AUIP_ACTION_PROVIDER` | Inherits the AUIP narration provider and gates itself off the same way. The B2 role model, Participant and role authorizer are all unavailable: startup logs `b2_role_model_unavailable`, application actions stay blocked, and Delegate mode is refused. |
+| Browser branch planner | `BROWSER_BRANCH_PROVIDER` | Falls back to DeepSeek when `DEEPSEEK_API_KEY` is set, otherwise to OpenAI-compatible when `OPENAI_API_KEY` is set. With neither key the model call is skipped and the deterministic branch fallback runs. |
+| VN companion (VN Player client) | `VN_LLM_PROVIDER` | Does not read Main Chat; defaults to DeepSeek. Without a DeepSeek key, VN model calls fail with `deepseek API key is not configured` and base-pack reactions report `model_unavailable`. |
+| VN speech translation (VN TTS bridge) | `VN_TTS_TRANSLATE_PROVIDER` | Does not read Main Chat; empty means DeepSeek. Without a DeepSeek key the bridge job fails, so a reaction that needs Chinese-to-Japanese translation is not spoken. |
+| VN subtitle translation (VN TTS bridge) | `VN_SUBTITLE_TRANSLATE_PROVIDER` | Does not read Main Chat; empty means DeepSeek. Without a DeepSeek key the line is marked failed and shows no Chinese subtitle. |
+| Wallpaper and Chat subtitle translator | `AMADEUS_SUBTITLE_TRANSLATE_PROVIDER` (`.env` only) | Does not read Main Chat; `auto` (default) tries DeepSeek, Gemini, then OpenAI-compatible, in that order, among those with a key set. With no key the translation is empty and no subtitle appears. |
+
+Recommended setup: enter `DEEPSEEK_API_KEY`, then set **Provider override** to
+**DeepSeek** for Work observer, AUIP narration, AUIP action decision and Browser
+branch planner, and keep **Model connection** on **DeepSeek** for VN companion,
+VN speech translation and VN subtitle translation. For the subtitle translator,
+set `AMADEUS_SUBTITLE_TRANSLATE_PROVIDER=deepseek` in `.env`. An
+OpenAI-compatible connection with `OPENAI_API_KEY` works the same way. Changes
+apply on backend restart.
 
 ## Graphics profiles
 
