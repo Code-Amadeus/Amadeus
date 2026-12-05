@@ -53,6 +53,35 @@ def test_slice_subscription_replays_only_its_current_presentation():
     assert drain(state.add_canvas_client()) == [done]
 
 
+def test_scene_leaves_composer_state_to_the_slice_and_companion():
+    state = _BridgeState()
+    scene, canvas = state.add_client(), state.add_canvas_client()
+    composer = {"method":"composerEvent", "args":[{"method":"wake.status", "params":{"status":"listening"}}]}
+    state.publish(composer)
+    # The companion panel shares the scene's stream, so both streams keep it.
+    assert drain(scene) == [composer] and drain(canvas) == [composer]
+
+    root = Path(__file__).resolve().parents[1]
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync('render/web/wallpaper_engine_bridge.js','utf8');
+const fragment=source.slice(source.indexOf('  function applyCall(call)'),source.indexOf('  async function loadState()'));
+const logs=[],applied=[];
+const context={window:{wallpaperApp:{setActivity:value=>applied.push(value)}},
+ cloneCall:call=>JSON.parse(JSON.stringify(call)),flagEnabled:()=>false,weSpriteLiteEnabled:()=>false,
+ clientLog:(event,data)=>logs.push([event,data.method]),console:{warn:()=>{},error:()=>{}}};
+vm.createContext(context);vm.runInContext(fragment,context);
+for (const call of JSON.parse(process.argv[1])) context.applyCall(call);
+process.stdout.write(JSON.stringify({logs,applied}));
+'''
+    calls = [composer, {"method":"setActivity", "args":["work"]}, {"method":"unknownSceneCall", "args":[]}]
+    result = subprocess.run(["node", "-e", script, json.dumps(calls)], cwd=root,
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=10)
+    assert json.loads(result.stdout) == {
+        "logs":[["call.missing_method", "unknownSceneCall"]], "applied":["work"],
+    }
+
+
 def test_slice_refreshes_bridge_credential_after_reconnection():
     root = Path(__file__).resolve().parents[1]
     script = r'''
