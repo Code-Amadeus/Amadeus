@@ -107,16 +107,20 @@ async def test_explicit_lifecycle_receipts_conflicts_and_restart(host):
 async def test_same_process_restart_joins_a_store_release_that_outlasts_bounded_close(host, monkeypatch):
     # A slow runner can keep the core owner past close()'s UI bound. Reopening
     # the same store in one process must join the release with wait_closed().
-    allow_release = threading.Event()
+    allow_release, release_started = threading.Event(), threading.Event()
     store = host.service._store
     real_close = store.close
     def slow_close():
-        assert allow_release.wait(3)
+        # No deadline here: the release must always run, or the owner leaks.
+        release_started.set()
+        allow_release.wait()
         real_close()
     monkeypatch.setattr(store, "close", slow_close)
+    joined = None
     try:
         await host.service.close()
         assert not host.service._close_task.done()
+        assert await asyncio.to_thread(release_started.wait, 30)
         with pytest.raises(eidema.MemoryConflict, match="store_already_owned"):
             eidema.MemoryStore(host.config.db_path)
         early = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
@@ -124,9 +128,14 @@ async def test_same_process_restart_joins_a_store_release_that_outlasts_bounded_
         await early._startup
         assert early._store is None and early._state == "unavailable"
         await early.wait_closed()
+        # The join is still waiting after a bounded close() has returned.
+        joined = asyncio.create_task(host.service.wait_closed())
+        await host.service.close()
+        await asyncio.sleep(.05)
+        assert not joined.done()
     finally:
         allow_release.set()
-    await host.service.wait_closed()
+        await asyncio.wait_for(joined if joined is not None else host.service.wait_closed(), 30)
     restarted = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
     restarted.start()
     try:
