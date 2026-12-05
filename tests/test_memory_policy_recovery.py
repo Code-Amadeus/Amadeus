@@ -41,7 +41,7 @@ async def test_runtime_import_failure_uses_available_policy_evidence(host, monke
     origin, _ = source_for("before PRIVATE_FORGET after", role="user")
     saved = await remember(host, "summary", source={**origin, "start_cp":7, "end_cp":21})
     await forget(host, saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     policy_path = host.service._policy.path
     if evidence == "legacy":
         policy_path.unlink()
@@ -97,7 +97,7 @@ async def test_durable_prepare_survives_restart_at_both_mutation_crash_boundarie
     with closing(sqlite3.connect(service._policy.path)) as db:
         stored = db.execute("SELECT value FROM source_policy").fetchone()[0]
     assert "PRIVATE_CRASH" not in stored and "summary" not in stored and saved["memory_id"] in stored
-    await service.close()
+    await service.wait_closed()
     recovered = await restart(host)
     try:
         assert recovered._policy.value["pending"] == []
@@ -119,7 +119,7 @@ async def test_failure_after_core_commit_before_host_publication_retains_exact_m
     assert result["source_policy_pending"] and host.service._policy.value["pending"]
     assert "PRIVATE_PUBLISH" not in model_text(host.service) and "UNRELATED" in model_text(host.service)
     monkeypatch.setattr(host.service._policy, "reconcile", real)
-    await host.service.close()
+    await host.service.wait_closed()
     recovered = await restart(host)
     try:
         assert not recovered._policy.value["pending"]
@@ -130,7 +130,7 @@ async def test_failure_after_core_commit_before_host_publication_retains_exact_m
 
 @pytest.mark.parametrize("empty", [False, True])
 async def test_no_readable_evidence_is_explicit_recovery_while_new_empty_store_is_safe(host, monkeypatch, empty):
-    await host.service.close()
+    await host.service.wait_closed()
     host.service._policy.path.unlink()
     host.config.db_path.write_bytes(b"" if empty else b"damaged source store")
     monkeypatch.setattr("server.memory_service.importlib.import_module", Mock(side_effect=ImportError("synthetic")))
@@ -181,7 +181,7 @@ async def test_configured_user_change_cannot_erase_another_namespace_policy(host
     origin, _ = source_for("before PRIVATE_OWNER after", role="user")
     saved = await remember(host, source={**origin, "start_cp":7, "end_cp":20})
     await forget(host, saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     before = host.service._policy.path.read_bytes()
     other = await restart(host, config=replace(host.config, user_id="other-user"))
     try:
@@ -281,7 +281,7 @@ async def test_single_owner_atomic_snapshot_needs_no_discarded_operation_lookup(
     monkeypatch.setattr(eidema.MemoryStore,"operation_status",Mock(side_effect=AssertionError("unused lookup")))
     saved = await remember(host)
     await forget(host,saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     service = await restart(host)
     try:
         assert service._store is not None and not service._policy.value["pending"]
@@ -321,7 +321,7 @@ async def test_recovery_cli_rebuilds_damaged_sidecar_preserving_originals_and_ex
     origin, _ = source_for("before PRIVATE_RECOVER after",role="user")
     saved = await remember(host,source={**origin,"start_cp":7,"end_cp":22})
     await forget(host,saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     durable_tables = ("memories", "operations", "forgotten", "exclusions")
     with closing(sqlite3.connect(host.config.db_path)) as db:
         durable_before = {table:db.execute(f"SELECT * FROM {table}").fetchall()
@@ -356,7 +356,7 @@ async def test_recovery_cli_rebuilds_damaged_sidecar_preserving_originals_and_ex
 async def test_recovery_cli_restores_pristine_core_for_panel_lifecycle(host):
     from server.handlers.memory_handler import MemoryHandler
     from server.memory_source_policy import SourcePolicyProjection
-    await host.service.close()
+    await host.service.wait_closed()
     policy_path = host.service._policy.path
     policy_path.write_bytes(b"damaged pristine derived policy")
     core_before = host.config.db_path.read_bytes()
@@ -415,7 +415,7 @@ async def test_recovery_cli_restores_pristine_core_for_panel_lifecycle(host):
 ], ids=["noninitial-sequence", "negative-sequence", "cleanup", "receipt", "origin", "search", "embedding"])
 async def test_recovery_rejects_unbound_durable_state_without_replacing_evidence(host, mutation):
     from server.memory_policy_recovery import PolicyRecoveryError, recover_source_policy
-    await host.service.close()
+    await host.service.wait_closed()
     with closing(sqlite3.connect(host.config.db_path)) as db, db:
         db.execute(mutation)
     host.service._policy.path.write_bytes(b"damaged unbound policy")
@@ -432,7 +432,7 @@ async def test_recovery_rejects_unbound_durable_state_without_replacing_evidence
     ("retirements", "identity_unverifiable"), ("pending", "identity_unverifiable")])
 async def test_pristine_recovery_refuses_known_sidecar_contradictions(host, evidence, reason):
     from server.memory_policy_recovery import PolicyRecoveryError, recover_source_policy
-    await host.service.close()
+    await host.service.wait_closed()
     policy, user_id = host.service._policy, host.config.user_id
     source = {"namespace":SOURCE_NAMESPACE, "record_key":json.dumps(["A", "source", "v1"]),
         "revision":1, "start_cp":None, "end_cp":None}
@@ -459,7 +459,7 @@ async def test_pristine_recovery_refuses_known_sidecar_contradictions(host, evid
     ids=["foreign", "mixed"])
 async def test_recovery_rejects_foreign_and_mixed_core_namespaces_with_damaged_sidecar(host, namespaces):
     from server.memory_policy_recovery import PolicyRecoveryError, recover_source_policy
-    await host.service.close()
+    await host.service.wait_closed()
     with closing(sqlite3.connect(host.config.db_path)) as db, db:
         db.executemany("INSERT INTO operations(user_id,operation_id,item_id,operation_kind,memory_id,outcome,fingerprint) VALUES(?,'operation','item','remember',NULL,'retired',NULL)",
             [(user_id,) for user_id in namespaces])
@@ -476,7 +476,7 @@ async def test_recovery_rejects_foreign_and_mixed_core_namespaces_with_damaged_s
     "DROP TABLE embeddings", "DROP TABLE store_state"])
 async def test_pristine_recovery_requires_supported_complete_core_schema(host, mutation):
     from server.memory_policy_recovery import PolicyRecoveryError, recover_source_policy
-    await host.service.close()
+    await host.service.wait_closed()
     with closing(sqlite3.connect(host.config.db_path)) as db, db:
         db.execute(mutation)
     host.service._policy.path.write_bytes(b"damaged derived policy")
@@ -502,7 +502,7 @@ async def test_recovery_commit_failure_preserves_originals_backups_and_cleans_te
     origin, _ = source_for("before PRIVATE_COMMIT after",role="user")
     saved = await remember(host,source={**origin,"start_cp":7,"end_cp":21})
     await forget(host,saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     policy_path = host.service._policy.path
     policy_path.write_bytes(b"synthetic damaged policy before repair")
     originals = (host.config.db_path.read_bytes(),policy_path.read_bytes())
@@ -533,7 +533,7 @@ async def test_recovery_refuses_live_owner_wrong_identity_and_unreadable_core_wi
         await remember(host)
     with pytest.raises(eidema.MemoryConflict,match="store_already_owned"):
         await asyncio.to_thread(recover_source_policy,host.config.db_path,host.config.user_id)
-    await host.service.close()
+    await host.service.wait_closed()
     originals = (host.config.db_path.read_bytes(),host.service._policy.path.read_bytes())
     with pytest.raises(PolicyRecoveryError,match="identity_mismatch"):
         await asyncio.to_thread(recover_source_policy,host.config.db_path,"other-user")
@@ -593,7 +593,7 @@ async def test_recovery_does_not_discard_known_irreversible_rules_to_make_repair
     origin, _ = source_for("before PRIVATE_COORDS after",role="user")
     saved = await remember(host,source={**origin,"start_cp":7,"end_cp":21})
     await forget(host,saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     policy = host.service._policy
     if damage == "coordinates":
         value = {**policy.value,"exclusions":[{**policy.value["exclusions"][0],"record_key":"unknown coordinates"}]}
