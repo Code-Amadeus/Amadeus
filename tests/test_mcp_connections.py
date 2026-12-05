@@ -4,6 +4,7 @@ import asyncio
 import json
 import ssl
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,10 @@ from agent_host.mcp_connections import (
 from server.capability_composition import mcp_connection_capability_package
 from server.handlers.mcp_connection_handler import McpConnectionHandler
 from server.protocol import Method
+
+# Both connection-test entry points show each line of a probe detail through t().
+ZH_CN = json.loads((Path(__file__).resolve().parents[1] / "electron" / "src" / "renderer"
+    / "locales" / "zh-CN.json").read_text(encoding="utf-8"))
 
 
 def _stdio_connection(**overrides) -> McpConnectionSpec:
@@ -281,6 +286,23 @@ def test_http_probe_preserves_transport_diagnostics_without_credentials(monkeypa
     assert result["code"] == code
     assert "synthetic-private-token" not in str(result)
     assert "Check" in result["detail"]
+    assert ZH_CN[result["detail"]]
+
+
+def test_probe_that_never_completes_reports_a_translated_timeout(monkeypatch):
+    bounded = asyncio.timeout
+    # Keep the probe's own deadline handling, but do not wait out its budget.
+    monkeypatch.setattr(asyncio, "timeout", lambda _delay: bounded(0.01))
+
+    @asynccontextmanager
+    async def never_connects(_connection):
+        await asyncio.Event().wait()
+        yield
+
+    handler = McpConnectionHandler((_stdio_connection(),), open_connection=never_connects)
+    result = asyncio.run(handler.handle(Method.MCP_CONNECTION_TEST, {"connection_id": "amadeus_fixture"}))
+    assert (result["status"], result["code"]) == ("error", "connection_timeout")
+    assert ZH_CN[result["detail"]]
 
 
 @pytest.mark.parametrize("reply,code", [
