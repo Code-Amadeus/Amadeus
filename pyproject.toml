@@ -176,7 +176,7 @@ extension-authoring = ["jsonschema", "packaging", "PyYAML"]
 required-version = ">=0.12.8"
 # Keep model/cache consumers on the security-fixed filelock line without
 # adding optional model dependencies to the T1 core environment.
-constraint-dependencies = ["filelock>=4.2.4,<5"]
+constraint-dependencies = ["filelock>=4.3.0,<5"]
 conflicts = [
     [
         { extra = "torch-cpu" },
