@@ -130,6 +130,7 @@ async def test_same_process_restart_joins_a_store_release_that_outlasts_bounded_
         await early.wait_closed()
         # The join is still waiting after a bounded close() has returned.
         joined = asyncio.create_task(host.service.wait_closed())
+        await asyncio.sleep(0)  # let the join start waiting before close() starts its bound
         await host.service.close()
         await asyncio.sleep(.05)
         assert not joined.done()
