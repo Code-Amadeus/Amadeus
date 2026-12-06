@@ -391,8 +391,11 @@
         this._playTransition(transFrames, () => this._showFrame(0));
       } else {
         // Only the release path dissolves; authored sequences and interactive
-        // poses keep their authored pacing and never get an overlay.
+        // poses keep their authored pacing and never get an overlay. An
+        // ordinary change supersedes any active release fade outright — the
+        // new pose must never stay hidden under the stale outgoing overlay.
         if (options && options.release === true) this._beginPoseFade();
+        else this._endPoseFade();
         this._showFrame(0);
       }
     }
@@ -1147,6 +1150,12 @@
     _advancePoseFade() {
       const fade = this._poseFade;
       if (!fade) return;
+      // The dissolve only means anything once the incoming frame is on
+      // screen beneath it. While the sprite still shows the outgoing frame
+      // the overlay is pixel-identical to what is under it, so the clock
+      // waits — otherwise a frame that finishes decoding after the configured
+      // duration surfaces as the hard cut the fade exists to hide.
+      if (this.sprite.texture === fade.texture) return;
       fade.elapsed += Math.min(app.ticker.deltaMS, 100);
       const t = Math.min(1, fade.elapsed / this._poseFadeMs);
       this._poseFadeSprite.alpha = 1 - t * t * (3 - 2 * t);  // smoothstep fade-out

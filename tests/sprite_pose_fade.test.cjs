@@ -151,6 +151,8 @@ test('a release change without authored transition frames dissolves the outgoing
   assert.equal(overlay.x, s.sprite.x);
   assert.equal(overlay.scale.x, s.sprite.scale.x);
 
+  const idle = await f.complete('idle-0');  // the incoming frame decodes and applies
+  assert.equal(s.sprite.texture, idle);
   f.ticker.tick(100);
   const midAlpha = overlay.alpha;
   assert.ok(midAlpha > 0 && midAlpha < 1, `mid-fade alpha eases out, observed ${midAlpha}`);
@@ -172,6 +174,60 @@ test('renderPoseFadeMs=0 keeps the previous hard cut', async t => {
   assert.equal(s._poseFadeSprite.visible, false);
   assert.equal(s._poseFade, null);
   assert.deepEqual(f.pins.get('pose-fade') ?? [], [], 'no outgoing pin is held after a hard cut');
+});
+
+test('the fade clock waits for a late incoming frame instead of cutting to it', async t => {
+  const f = fixture(t), s = f.sprite;
+  s.loadFrames('thinking', ['thinking-0']);
+  s.loadFrames('idle', ['idle-0']);
+  s.setEmotion('thinking');
+  await flush();
+  const held = await f.complete('thinking-0');
+
+  s.setEmotion('idle', { release: true });
+  const overlay = s._poseFadeSprite;
+  // idle-0 is still decoding; run well past the 200 ms fade duration. The
+  // sprite underneath still shows the outgoing frame, so the overlay must not
+  // have faded at all — finishing now would turn the late arrival into a cut.
+  for (let i = 0; i < 4; i++) f.ticker.tick(100);
+  assert.equal(s.sprite.texture, held);
+  assert.equal(overlay.visible, true);
+  assert.equal(overlay.alpha, 1, 'no fade progress before the incoming frame displays');
+  assert.deepEqual(f.pins.get('pose-fade'), ['thinking-0']);
+
+  const idle = await f.complete('idle-0');
+  assert.equal(s.sprite.texture, idle, 'the late frame applies as soon as it is ready');
+  f.ticker.tick(100);
+  const midAlpha = overlay.alpha;
+  assert.ok(midAlpha > 0 && midAlpha < 1, `the dissolve runs from first display, observed ${midAlpha}`);
+  f.ticker.tick(100);
+  assert.equal(overlay.visible, false);
+  assert.equal(s._poseFade, null);
+  assert.deepEqual(f.pins.get('pose-fade'), []);
+});
+
+test('an ordinary pose change interrupts and clears the active release overlay', async t => {
+  const f = fixture(t), s = f.sprite;
+  s.loadFrames('thinking', ['thinking-0']);
+  s.loadFrames('idle', ['idle-0']);
+  s.loadFrames('sad', ['sad-0']);
+  s.setEmotion('thinking');
+  await flush();
+  await f.complete('thinking-0');
+  s.setEmotion('idle', { release: true });
+  await f.complete('idle-0');
+  f.ticker.tick(50);  // the maintainer's case: 50 ms in, the overlay is ~84% opaque
+  const overlay = s._poseFadeSprite;
+  assert.equal(overlay.visible, true);
+  assert.ok(overlay.alpha > 0.5, `the stale overlay still covers the display at ${overlay.alpha}`);
+
+  s.setEmotion('sad');  // an ordinary hop supersedes the fade outright
+  assert.equal(overlay.visible, false, 'the new pose is never hidden under the stale overlay');
+  assert.equal(s._poseFade, null);
+  assert.equal(overlay.texture, f.PIXI.Texture.EMPTY);
+  assert.deepEqual(f.pins.get('pose-fade') ?? [], [], 'the outgoing pin releases with the fade');
+  f.ticker.tick(250);
+  assert.equal(overlay.visible, false, 'the interrupted fade never resumes');
 });
 
 test('a non-release clip change keeps the hard cut and holds no fade pin', async t => {
@@ -226,6 +282,7 @@ test('a second clip change replaces the fade with the currently displayed frame'
   assert.equal(overlay.texture, idle, 'the second fade starts from the live frame, not the stale one');
   assert.deepEqual(f.pins.get('pose-fade'), ['idle-0'], 'the first fade pin is released with the fade');
 
+  await f.complete('sad-0');  // the fade runs once the incoming frame displays
   for (let i = 0; i < 5; i++) f.ticker.tick(100);
   assert.equal(overlay.visible, false);
   assert.deepEqual(f.pins.get('pose-fade'), []);
