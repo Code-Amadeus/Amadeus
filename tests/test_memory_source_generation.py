@@ -151,7 +151,7 @@ async def test_real_history_and_mutations_keep_generation_while_reusing_session_
         assert new_body not in visible(new_capture)
         assert old_body not in visible(old_capture)
     finally:
-        await service.close()
+        await service.wait_closed()
 
     # Rebuild from the real core with both coordinate formats, then reopen Host
     # with the SDK import unavailable and verify the same history protection.

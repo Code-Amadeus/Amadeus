@@ -91,7 +91,7 @@ async def test_explicit_lifecycle_receipts_conflicts_and_restart(host):
     assert (await host.request(Method.MEMORY_GET, memory_id=first["memory_id"]))["error"] == "not_found"
     retired = await remember(host)
     assert retired["status"] == "retired"
-    await host.service.close()
+    await host.service.wait_closed()
     restarted = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
     restarted.start()
     try:
@@ -102,6 +102,48 @@ async def test_explicit_lifecycle_receipts_conflicts_and_restart(host):
             text="untrusted replay body", now_ms=999).status == "retired"
     finally:
         await restarted.close()
+
+
+async def test_same_process_restart_joins_a_store_release_that_outlasts_bounded_close(host, monkeypatch):
+    # A slow runner can keep the core owner past close()'s UI bound. Reopening
+    # the same store in one process must join the release with wait_closed().
+    allow_release, release_started = threading.Event(), threading.Event()
+    store = host.service._store
+    real_close = store.close
+    def slow_close():
+        # No deadline here: the release must always run, or the owner leaks.
+        release_started.set()
+        allow_release.wait()
+        real_close()
+    monkeypatch.setattr(store, "close", slow_close)
+    joined = None
+    try:
+        await host.service.close()
+        assert not host.service._close_task.done()
+        assert await asyncio.to_thread(release_started.wait, 30)
+        with pytest.raises(eidema.MemoryConflict, match="store_already_owned"):
+            eidema.MemoryStore(host.config.db_path)
+        early = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
+        early.start()
+        await early._startup
+        assert early._store is None and early._state == "unavailable"
+        await early.wait_closed()
+        # The join is still waiting after a bounded close() has returned.
+        joined = asyncio.create_task(host.service.wait_closed())
+        await asyncio.sleep(0)  # let the join start waiting before close() starts its bound
+        await host.service.close()
+        await asyncio.sleep(.05)
+        assert not joined.done()
+    finally:
+        allow_release.set()
+        await asyncio.wait_for(joined if joined is not None else host.service.wait_closed(), 30)
+    restarted = HostMemoryService(host.config, project_for_session=lambda sid:host.project["id"])
+    restarted.start()
+    try:
+        await restarted._startup
+        assert restarted._store is not None and restarted._state == "ready"
+    finally:
+        await restarted.wait_closed()
 
 
 async def test_scope_authority_and_stale_context_never_use_ui_identity(host, monkeypatch):
@@ -186,7 +228,7 @@ async def test_exclusions_survive_scope_disable_restart_and_missing_package(host
     origin, text = source_for("unrelated FORGET_ME suffix", role="user")
     saved = await remember(host, "summary", source={**origin, "start_cp":10, "end_cp":19})
     await forget(host, saved["memory_id"])
-    await host.service.close()
+    await host.service.wait_closed()
     disabled = HostMemoryService(replace(host.config, enabled=False), project_for_session=lambda sid:"other-project")
     disabled.start()
     try:
@@ -356,7 +398,7 @@ def test_memory_configuration_defaults_semantic_on_and_no_uncalibrated_gate():
 
 
 async def test_warmup_keeps_writes_status_fts_and_chat_available(host):
-    await host.service.close()
+    await host.service.wait_closed()
     started, release = threading.Event(), threading.Event()
     def loader():
         started.set()

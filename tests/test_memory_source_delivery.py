@@ -99,7 +99,7 @@ async def test_committed_raw_delivery_scope_revision_and_restart(room, tmp_path,
         assert all("ungranted" not in event["source"]["record_key"]
                    for event in journal_data["generations"][0]["events"])
     finally:
-        await host.close()
+        await host.wait_closed()
 
     assert not journal.enabled()
     assert sessions.delete_session("work")
