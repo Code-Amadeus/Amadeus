@@ -31,7 +31,9 @@ test('the store round-trips positions and starts clean on missing or corrupt dat
   assert.deepEqual(store.read(), {}, 'a missing file reads as no positions')
   store.write({ status: { x: 0.25, y: 0.75 } })
   assert.deepEqual(store.read(), { status: { x: 0.25, y: 0.75 } })
-  assert.equal((fs.statSync(file).mode & 0o777) & 0o077, 0, 'positions are not world-readable')
+  if (process.platform !== 'win32') {
+    assert.equal((fs.statSync(file).mode & 0o777) & 0o077, 0, 'positions are not world-readable')
+  }
 
   fs.writeFileSync(file, 'not-json', 'utf8')
   assert.deepEqual(store.read(), {}, 'corrupt storage reads as no positions')

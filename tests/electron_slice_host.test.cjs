@@ -11,8 +11,6 @@ const vm = require('node:vm');
 const source = fs.readFileSync(
   path.join(__dirname, '../render/web/electron_slice_host.js'), 'utf8');
 
-const POSITIONS_KEY = 'amadeus.desktop-controls.positions.v1';
-
 class FakeElement {
   constructor(className, rect) {
     this.className = className || '';
@@ -80,21 +78,23 @@ class FakeElement {
   }
 }
 
-function createStorage(seed) {
-  const map = new Map(Object.entries(seed || {}));
-  return {
-    getItem: (key) => (map.has(key) ? map.get(key) : null),
-    setItem: (key, value) => map.set(key, String(value)),
-    removeItem: (key) => map.delete(key),
-    map,
-  };
-}
-
 function createHarness(options) {
   const opts = options || {};
   const innerWidth = opts.innerWidth || 2000;
   const innerHeight = opts.innerHeight || 1200;
-  const storage = createStorage(opts.storage);
+  const clonePositions = (value) => JSON.parse(JSON.stringify(value || {}));
+  const positionsStore = {
+    positions: clonePositions(opts.controlPositions),
+    writes: [],
+    async get() {
+      return clonePositions(this.positions);
+    },
+    async set(positions) {
+      this.positions = clonePositions(positions);
+      this.writes.push(clonePositions(positions));
+      return true;
+    },
+  };
 
   const root = new FakeElement('crt-canvas-surface', opts.rootRect || { left: 600, top: 300, width: 700, height: 500 });
   root.style.position = 'absolute';
@@ -170,8 +170,11 @@ function createHarness(options) {
     requestAnimationFrame: (fn) => setTimeout(fn, 0),
     cancelAnimationFrame: (id) => clearTimeout(id),
     getComputedStyle: () => ({ display: '', visibility: '', pointerEvents: '' }),
-    localStorage: storage,
-    amadeus: { setElectronSliceShape: async () => true },
+    amadeus: {
+      setElectronSliceShape: async () => true,
+      getControlPositions: () => positionsStore.get(),
+      setControlPositions: (positions) => positionsStore.set(positions),
+    },
   };
   // Keep removeEventListener semantics on (fn, capture): the host re-registers
   // the same functions with capture=true, so entries match on fn alone.
@@ -182,7 +185,6 @@ function createHarness(options) {
   const context = {
     window,
     document,
-    localStorage: storage,
     console,
     fetch: async () => ({
       ok: true,
@@ -208,7 +210,7 @@ function createHarness(options) {
   context.window.window = window;
   vm.createContext(context);
   vm.runInContext(source, context);
-  return { context, window, document, elements, storage, surfaceCalls };
+  return { context, window, document, elements, positionsStore, surfaceCalls };
 }
 
 async function settle() {
@@ -218,7 +220,7 @@ async function settle() {
 test('default mode keeps slice-relative projection and ignores saved positions', async () => {
   const harness = createHarness({
     search: '?windowsComposer=1&bridgePort=17797',
-    storage: { [POSITIONS_KEY]: JSON.stringify({ status: { x: 0.01, y: 0.01 } }) },
+    controlPositions: { status: { x: 0.01, y: 0.01 } },
   });
   await settle();
   const { surfaceCalls, elements } = harness;
@@ -256,7 +258,7 @@ test('freeControls projects authored bounds through the wallpaper cover crop', a
 test('dragging the status button persists a normalized position and swallows the click', async () => {
   const harness = createHarness({ search: '?windowsComposer=1&freeControls=1&bridgePort=17797' });
   await settle();
-  const { elements, window, document, storage } = harness;
+  const { elements, window, document, positionsStore } = harness;
   elements.status.dispatchEvent('pointerdown', { button: 0, clientX: 1160, clientY: 315 });
   // Below the drag threshold nothing is pinned and no position is stored.
   window.dispatch('pointermove', { clientX: 1162, clientY: 316 });
@@ -269,7 +271,7 @@ test('dragging the status button persists a normalized position and swallows the
   assert.equal(elements.status.style.right, 'auto');
   window.dispatch('pointerup', { clientX: 1240, clientY: 360 });
 
-  const saved = JSON.parse(storage.getItem(POSITIONS_KEY));
+  const saved = positionsStore.positions;
   assert.ok(saved.status);
   assert.ok(Math.abs(saved.status.x - 1230 / 2000) < 1e-9, JSON.stringify(saved));
   assert.ok(Math.abs(saved.status.y - 354 / 1200) < 1e-9, JSON.stringify(saved));
@@ -282,11 +284,11 @@ test('dragging the status button persists a normalized position and swallows the
 test('a click without dragging still toggles normally', async () => {
   const harness = createHarness({ search: '?windowsComposer=1&freeControls=1&bridgePort=17797' });
   await settle();
-  const { elements, window, document, storage } = harness;
+  const { elements, window, document, positionsStore } = harness;
   elements.status.dispatchEvent('pointerdown', { button: 0, clientX: 1160, clientY: 315 });
   window.dispatch('pointerup', { clientX: 1160, clientY: 315 });
   assert.equal(elements.status.style.left, undefined);
-  assert.equal(storage.getItem(POSITIONS_KEY), null);
+  assert.equal(positionsStore.writes.length, 0);
   const click = document.dispatch('click', { target: elements.status });
   assert.equal(click.defaultPrevented, undefined);
 });
@@ -294,10 +296,10 @@ test('a click without dragging still toggles normally', async () => {
 test('right-click resets the control to its authored position', async () => {
   const harness = createHarness({
     search: '?windowsComposer=1&freeControls=1&bridgePort=17797',
-    storage: { [POSITIONS_KEY]: JSON.stringify({ status: { x: 0.5, y: 0.5 } }) },
+    controlPositions: { status: { x: 0.5, y: 0.5 } },
   });
   await settle();
-  const { elements, storage } = harness;
+  const { elements, positionsStore } = harness;
   // The saved position was applied relative to the surface root.
   const rootLeft = elements.root.getBoundingClientRect().left;
   const rootTop = elements.root.getBoundingClientRect().top;
@@ -309,19 +311,19 @@ test('right-click resets the control to its authored position', async () => {
   assert.equal(elements.status.style.left, '');
   assert.equal(elements.status.style.top, '');
   assert.equal(elements.status.style.right, '');
-  assert.deepEqual(JSON.parse(storage.getItem(POSITIONS_KEY)), {});
+  assert.deepEqual(positionsStore.positions, {});
 });
 
 test('the task card drags only from its semantic header', async () => {
   const harness = createHarness({ search: '?windowsComposer=1&freeControls=1&bridgePort=17797' });
   await settle();
-  const { elements, window, storage } = harness;
+  const { elements, window, positionsStore } = harness;
   // A press inside the card body never starts a drag.
   elements.card.dispatchEvent('pointerdown', { button: 0, clientX: 700, clientY: 450, target: elements.cardBody });
   window.dispatch('pointermove', { clientX: 800, clientY: 550 });
   window.dispatch('pointerup', { clientX: 800, clientY: 550 });
   assert.equal(elements.card.style.left, undefined);
-  assert.equal(storage.getItem(POSITIONS_KEY), null);
+  assert.equal(positionsStore.writes.length, 0);
 
   elements.card.dispatchEvent('pointerdown', { button: 0, clientX: 700, clientY: 360, target: elements.header });
   window.dispatch('pointermove', { clientX: 800, clientY: 460 });
@@ -330,7 +332,7 @@ test('the task card drags only from its semantic header', async () => {
   assert.equal(elements.card.style.left, `${Math.round(730 - rootLeft)}px`);
   assert.equal(elements.card.style.top, `${Math.round(445 - rootTop)}px`);
   window.dispatch('pointerup', { clientX: 800, clientY: 460 });
-  const saved = JSON.parse(storage.getItem(POSITIONS_KEY));
+  const saved = positionsStore.positions;
   assert.ok(Math.abs(saved.card.x - 730 / 2000) < 1e-9, JSON.stringify(saved));
   assert.ok(Math.abs(saved.card.y - 445 / 1200) < 1e-9, JSON.stringify(saved));
 });
