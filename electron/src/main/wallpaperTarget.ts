@@ -49,17 +49,95 @@ export function wallpaperMonitorTarget(value: string | undefined): string | unde
 export function parseWallpaperMonitors(raw: unknown): WallpaperMonitorDescriptor[] {
   const monitors = raw && typeof raw === 'object' ? (raw as { monitors?: unknown }).monitors : undefined
   if (!Array.isArray(monitors)) throw new Error('The wallpaper helper did not report connected displays.')
-  return monitors.map(item => {
+  return monitors.flatMap(item => {
     const source = item && typeof item === 'object' ? item as Record<string, unknown> : {}
     const monitor = typeof source.Monitor === 'string' ? source.Monitor : ''
-    const deviceId = typeof source.DeviceId === 'string' ? source.DeviceId : ''
+    const deviceId = typeof source.DeviceId === 'string' ? source.DeviceId.trim() : ''
     const geometry = { x: Number(source.X), y: Number(source.Y), width: Number(source.Width), height: Number(source.Height) }
-    if (!deviceId || [geometry.x, geometry.y, geometry.width, geometry.height].some(v => !Number.isFinite(v))
+    // A monitor whose DeviceId enumeration failed can never be selected or
+    // resolved; omitting it keeps the remaining valid displays selectable
+    // instead of rejecting the whole topology.
+    if (!deviceId) return []
+    if ([geometry.x, geometry.y, geometry.width, geometry.height].some(v => !Number.isFinite(v))
       || geometry.width <= 0 || geometry.height <= 0) {
       throw new Error('The wallpaper helper reported an invalid display entry.')
     }
-    return { monitor, deviceId, ...geometry, primary: Boolean(source.Primary) }
+    return [{ monitor, deviceId, ...geometry, primary: Boolean(source.Primary) }]
   })
+}
+
+export type WallpaperDotenvTarget =
+  | { status: 'absent' }
+  | { status: 'value'; value: string }
+  | { status: 'interpolated' }
+
+// The project .env is a valid configuration source for the wallpaper target,
+// and the desktop is its only consumer at mount time, so it must read the
+// effective value itself. Literal forms follow python-dotenv: unquoted
+// (trailing whitespace and whitespace-preceded comments stripped — DeviceIds
+// contain '#' but never whitespace), single-quoted literal, double-quoted
+// with the standard escapes, last assignment wins. Variable interpolation
+// belongs to the backend's parser, so the desktop refuses to guess it.
+export function dotenvConfiguredTarget(text: string, key: string = WALLPAPER_MONITOR_SETTING): WallpaperDotenvTarget {
+  let raw: string | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/)
+    if (match && match[1] === key) raw = match[2]
+  }
+  if (raw === undefined) return { status: 'absent' }
+  const trimmed = raw.replace(/^\s+/, '')
+  let value: string
+  if (trimmed.startsWith("'")) {
+    const end = trimmed.indexOf("'", 1)
+    value = end === -1 ? trimmed.slice(1) : trimmed.slice(1, end)
+  } else if (trimmed.startsWith('"')) {
+    value = ''
+    const escapes: Record<string, string> = {
+      n: '\n', r: '\r', t: '\t', '\\': '\\', '"': '"', "'": "'",
+      a: '\x07', b: '\b', f: '\f', v: '\v',
+    }
+    for (let i = 1; i < trimmed.length; i++) {
+      const char = trimmed[i]
+      if (char === '"') break
+      if (char === '\\' && i + 1 < trimmed.length && escapes[trimmed[i + 1]] !== undefined) {
+        value += escapes[trimmed[i + 1]]
+        i += 1
+        continue
+      }
+      value += char
+    }
+  } else {
+    const comment = trimmed.search(/\s+#/)
+    value = (comment === -1 ? trimmed : trimmed.slice(0, comment)).replace(/\s+$/, '')
+  }
+  if (value.includes('${')) return { status: 'interpolated' }
+  return { status: 'value', value }
+}
+
+// The effective startup target honors the configuration precedence the
+// settings snapshot reports: environment and user values already land in
+// startupValues, while a dotenv-only assignment is read here. An
+// interpolation-dependent value is reported as unresolvable so the mount
+// fails with a clear error instead of silently taking the primary display.
+export function resolveWallpaperStartupTarget(
+  startupValues: Record<string, string> | undefined,
+  sources: Record<string, unknown> | undefined,
+  dotenvText: string,
+): { target?: string; error?: string } {
+  const direct = wallpaperMonitorTarget(startupValues?.[WALLPAPER_MONITOR_SETTING])
+  if (direct) return { target: direct }
+  if (sources?.[WALLPAPER_MONITOR_SETTING] !== 'dotenv') return {}
+  const configured = dotenvConfiguredTarget(dotenvText)
+  if (configured.status === 'interpolated') {
+    return {
+      error: `${WALLPAPER_MONITOR_SETTING} in the project .env uses variable interpolation, which the desktop cannot resolve before mounting. Set the display's literal DeviceId or choose the display in Settings.`,
+    }
+  }
+  if (configured.status === 'value') {
+    const target = wallpaperMonitorTarget(configured.value)
+    if (target) return { target }
+  }
+  return {}
 }
 
 // Read-only enumeration: the helper's `screens` command never touches Lively,

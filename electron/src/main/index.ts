@@ -27,7 +27,7 @@ import { desktopPointHitsWindowRegions } from './wallpaperHitTesting.js'
 import { wallpaperWindowPolicy } from './wallpaperWindowPolicy.js'
 import { isWallpaperStartup } from './startupMode.js'
 import { managesWindowsWallpaper, recoverWindowsWallpaperHostExit, WINDOWS_WALLPAPER_STOP_TIMEOUT_MS, stopWallpaperForRenderer, WindowsWallpaperSession, windowsWallpaperDependencies } from './windowsWallpaper.js'
-import { enumerateWindowsWallpaperMonitors, resolveWallpaperTargetDisplay, WALLPAPER_MONITOR_SETTING, wallpaperMonitorOptions, wallpaperMonitorTarget, wallpaperTargetProblem, windowsWallpaperHelperScript } from './wallpaperTarget.js'
+import { enumerateWindowsWallpaperMonitors, resolveWallpaperStartupTarget, resolveWallpaperTargetDisplay, wallpaperMonitorOptions, wallpaperTargetProblem, windowsWallpaperHelperScript } from './wallpaperTarget.js'
 import { WindowsWallpaperTray } from './windowsWallpaperTray.js'
 import { ApplicationLifecycle } from './appLifecycle.js'
 import { markBackendCleanupUnconfirmed, prepareBackendCleanup, resolveBackendProjectRoot, stopOwnedBackend, verifyPreviousBackendCleanup } from './backendProcessTree.js'
@@ -2600,6 +2600,11 @@ ipcMain.handle('work-preview.set-bounds', (event, rawPreviewId: unknown, rawBoun
   }
   return true
 })
+// The wallpaper target can be configured in the project .env; a missing or
+// unreadable file simply holds no dotenv-sourced value.
+function projectDotenvText(): string {
+  try { return fs.readFileSync(path.join(PROJECT_ROOT, '.env'), 'utf8') } catch { return '' }
+}
 ipcMain.handle('electron-slice.open', async (event, bridge: unknown) => {
   if (!isMainRenderer(event.sender)) return false
   if (process.platform === 'win32') ensureWindowsWallpaperTray()
@@ -2607,9 +2612,15 @@ ipcMain.handle('electron-slice.open', async (event, bridge: unknown) => {
     const descriptor = normalizeWallpaperBridge(bridge)
     if (!descriptor) return false
     try {
-      const target = wallpaperMonitorTarget(
-        (desktopSettings.snapshot(process.env).startupValues as Record<string, string> | undefined)
-          ?.[WALLPAPER_MONITOR_SETTING])
+      const snapshot = desktopSettings.snapshot(process.env)
+      const startup = resolveWallpaperStartupTarget(
+        snapshot.startupValues as Record<string, string> | undefined,
+        snapshot.sources as Record<string, unknown> | undefined,
+        projectDotenvText())
+      // A configured target the desktop cannot resolve fails here, before any
+      // mount — never as a silent fallback to the primary display.
+      if (startup.error) throw new Error(startup.error)
+      const target = startup.target
       let sessionDisplayId: number | null = null
       if (target) {
         // An explicit choice resolves to exactly one display or the session

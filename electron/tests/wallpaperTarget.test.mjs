@@ -3,9 +3,11 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import test from 'node:test'
 import {
+  dotenvConfiguredTarget,
   enumerateWindowsWallpaperMonitors,
   parseWallpaperMonitors,
   rectsMatchWithin,
+  resolveWallpaperStartupTarget,
   resolveWallpaperTargetDisplay,
   wallpaperMonitorOptions,
   wallpaperMonitorTarget,
@@ -105,10 +107,88 @@ test('physical conversion absorbs one-pixel DIP rounding in both directions', ()
 
 test('parseWallpaperMonitors rejects missing or malformed entries', () => {
   assert.deepEqual(parseWallpaperMonitors({ monitors: wire }), monitors)
-  for (const bad of [{}, { monitors: null }, { monitors: [{ Monitor: '' }] },
-    { monitors: [{ Monitor: '\\\\.\\DISPLAY1', X: 0, Y: 0, Width: 0, Height: 1080 }] }]) {
+  for (const bad of [{}, { monitors: null },
+    { monitors: [{ Monitor: '\\\\.\\DISPLAY1', DeviceId: primary.deviceId, X: 0, Y: 0, Width: 0, Height: 1080 }] }]) {
     assert.throws(() => parseWallpaperMonitors(bad))
   }
+})
+
+test('a monitor without a DeviceId is omitted while valid monitors stay selectable', () => {
+  const unidentified = { Monitor: '\\\\.\\DISPLAY7', DeviceId: '', X: 0, Y: 0, Width: 800, Height: 600, Primary: false }
+  const parsed = parseWallpaperMonitors({ monitors: [unidentified, wire[1], wire[0]] })
+  assert.deepEqual(parsed, [secondary, primary], 'the unidentified entry never reaches resolution')
+  // The valid secondary remains resolvable to its Electron display.
+  const resolution = resolveWallpaperTargetDisplay(secondary.deviceId, parsed, displays, physicalOf)
+  assert.equal(resolution.status, 'resolved')
+  assert.equal(resolution.display.id, 2)
+  // Even the unidentified entry's own GDI name cannot become a target.
+  assert.equal(parseWallpaperMonitors({ monitors: [unidentified] }).length, 0)
+  assert.deepEqual(parseWallpaperMonitors({ monitors: [unidentified, wire[0]] }), [primary])
+})
+
+test('a dotenv-only configured target resolves as the effective startup value', () => {
+  const dotenv = [
+    '# synthetic project dotenv — no real monitor identifiers',
+    'AMADEUS_OTHER_SETTING=1',
+    `AMADEUS_WALLPAPER_MONITOR=${secondary.deviceId}`,
+  ].join('\n')
+  const startup = resolveWallpaperStartupTarget({}, { AMADEUS_WALLPAPER_MONITOR: 'dotenv' }, dotenv)
+  assert.equal(startup.error, undefined)
+  assert.equal(startup.target, secondary.deviceId)
+  // …and that resolved value selects the secondary display, not the primary.
+  const resolution = resolveWallpaperTargetDisplay(startup.target, monitors, displays, physicalOf)
+  assert.equal(resolution.status, 'resolved')
+  assert.equal(resolution.display.id, 2)
+})
+
+test('dotenv parsing covers quoting, comments, duplicates and blank values', () => {
+  const id = secondary.deviceId
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR=${id}`), { status: 'value', value: id })
+  assert.deepEqual(dotenvConfiguredTarget(`export AMADEUS_WALLPAPER_MONITOR=${id}`), { status: 'value', value: id })
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR='${id}'`), { status: 'value', value: id })
+  // Double quotes decode python-dotenv escapes, so backslashes must be doubled there.
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR="${id.replace(/\\/g, '\\\\')}"`), { status: 'value', value: id })
+  // DeviceIds contain '#'; only whitespace-preceded hashes start comments.
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR=${id}  # secondary screen`),
+    { status: 'value', value: id })
+  // Last assignment wins, matching python-dotenv dict semantics.
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR=obsolete\nAMADEUS_WALLPAPER_MONITOR=${id}`),
+    { status: 'value', value: id })
+  assert.deepEqual(dotenvConfiguredTarget('AMADEUS_OTHER_SETTING=1\n'), { status: 'absent' })
+  assert.deepEqual(dotenvConfiguredTarget('AMADEUS_WALLPAPER_MONITOR=\n'), { status: 'value', value: '' })
+  // Variable interpolation belongs to the backend parser; the desktop must not guess it.
+  assert.deepEqual(dotenvConfiguredTarget('AMADEUS_WALLPAPER_MONITOR=${DISPLAY_TARGET}'), { status: 'interpolated' })
+})
+
+test('an interpolated dotenv target fails before mount with a clear error', () => {
+  const startup = resolveWallpaperStartupTarget({}, { AMADEUS_WALLPAPER_MONITOR: 'dotenv' },
+    'AMADEUS_WALLPAPER_MONITOR=${DISPLAY_TARGET}')
+  assert.equal(startup.target, undefined)
+  assert.match(startup.error, /AMADEUS_WALLPAPER_MONITOR/)
+  assert.match(startup.error, /interpolation/)
+})
+
+test('environment and user startup values win over the dotenv target', () => {
+  const dotenv = `AMADEUS_WALLPAPER_MONITOR=${secondary.deviceId}`
+  for (const source of ['environment', 'user']) {
+    const startup = resolveWallpaperStartupTarget(
+      { AMADEUS_WALLPAPER_MONITOR: ` ${primary.deviceId} ` },
+      { AMADEUS_WALLPAPER_MONITOR: source }, dotenv)
+    assert.equal(startup.target, primary.deviceId, `${source} precedence`)
+  }
+})
+
+test('no configuration anywhere keeps the primary-display default', () => {
+  for (const sources of [{}, { AMADEUS_WALLPAPER_MONITOR: 'default' }]) {
+    const startup = resolveWallpaperStartupTarget({}, sources, 'AMADEUS_OTHER_SETTING=1')
+    assert.equal(startup.target, undefined)
+    assert.equal(startup.error, undefined)
+  }
+  // A blank dotenv value is a deliberate unset, not an error.
+  const blank = resolveWallpaperStartupTarget({}, { AMADEUS_WALLPAPER_MONITOR: 'dotenv' },
+    'AMADEUS_WALLPAPER_MONITOR=   ')
+  assert.equal(blank.target, undefined)
+  assert.equal(blank.error, undefined)
 })
 
 test('monitor options persist the DeviceId and label by device name', () => {
