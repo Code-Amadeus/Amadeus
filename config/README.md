@@ -209,10 +209,12 @@ startup environment.
 default. The 30 FPS fast-transition timing tradeoff remains opt-in. Changing
 sampling requires a backend restart and reopening render surfaces.
 
-`RENDER_POSE_FADE_MS` (default 200) cross-fades the displayed frame into the
-next clip whenever the pose graph has no authored transition for the switch —
-the post-speech pose release back to idle is the common case. `0` restores
-the previous hard cut. Reopen render surfaces after changing it.
+`RENDER_POSE_FADE_MS` sets the SpriteForge pose-release fade duration (default
+200 ms). Set it to `0` to disable the fade. Transition frames registered for
+the exact pair of pose labels with `loadTransitionFrames(from, to, urls)` take
+precedence at any setting. To play an authored clip added as a graph node,
+route the release through that node. Restart the backend and reopen the render
+surface after changing this setting.
 
 Migration from an older `.env.example`: an existing
 `RENDER_TEXTURE_SAMPLING=false` remains an explicit override, even if it was

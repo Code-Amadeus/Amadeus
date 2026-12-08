@@ -472,8 +472,8 @@ export const catalogGroups: CatalogGroup[] = [
         "max": 2000,
         "step": 50,
         "description": {
-          "en-US": "0–2000 ms. When a pose releases back to standing without an authored transition, the outgoing frame dissolves over this duration. 0 restores the previous instant cut. Applies to render surfaces opened after the change.",
-          "zh-CN": "范围 0–2000 毫秒。姿势释放回站立且没有已编排过渡时，原画面在此时间内淡出。设为 0 恢复此前的瞬时切换；对之后打开的渲染画面生效。"
+          "en-US": "0–2000 ms. Fades out the previous pose on release. Transition frames registered for that pair of poses play first. Set to 0 to disable the fade. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "姿势退场时淡出上一画面，范围 0–2000 毫秒。已为这对起止姿势登记的过渡帧优先播放。设为 0 可关闭淡化。重启后端并重新打开渲染画面后生效。"
         },
         "default": 200
       }
