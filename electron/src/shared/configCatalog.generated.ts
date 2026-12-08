@@ -199,6 +199,34 @@ export const catalogGroups: CatalogGroup[] = [
     }
   },
   {
+    "id": "auip_interaction",
+    "title": {
+      "en-US": "AI application interaction",
+      "zh-CN": "AI 应用交互"
+    },
+    "description": {
+      "en-US": "Choose whether Amadeus joins AUIP applications from conversation. Creating, opening and manually using apps stays available.",
+      "zh-CN": "选择 Amadeus 是否从对话中参与 AUIP 应用。创建、打开和手动使用应用始终可用。"
+    },
+    "desktop": true,
+    "apply": "host",
+    "config": {
+      "AUIP_INTERACTION_ENABLED": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Let Amadeus interact with applications",
+          "zh-CN": "允许 Amadeus 与应用交互"
+        },
+        "description": {
+          "en-US": "When off, chat stops evaluating AUIP and Amadeus starts no new application sessions. If applications are already open, they keep working and chat can still direct them until the last one ends; turning it back on cancels the pending shutdown. Saved across restarts.",
+          "zh-CN": "关闭后，聊天不再评估 AUIP，Amadeus 也不再启动新的应用会话。若已有应用在运行，它们可继续使用，聊天仍可操作，直到最后一个结束；重新开启会取消待关闭状态。跨重启保存。"
+        },
+        "default": true,
+        "runtime_key": "auip_interaction_enabled"
+      }
+    }
+  },
+  {
     "id": "auip_artifact_style",
     "title": {
       "en-US": "Artifact appearance",
@@ -273,6 +301,45 @@ export const catalogGroups: CatalogGroup[] = [
           "en-US": "Local token cache path; the token itself is never shown in Settings.",
           "zh-CN": "本地令牌缓存路径；设置页面不会显示令牌本身。"
         }
+      }
+    }
+  },
+  {
+    "id": "memory",
+    "title": {
+      "en-US": "Memory",
+      "zh-CN": "记忆"
+    },
+    "description": {
+      "en-US": "Saved notes are stored on this device and can be managed in the Memory panel. Changes apply after restarting the backend.",
+      "zh-CN": "记忆笔记保存在本机，可在记忆面板手动管理。设置在后端重启后生效。"
+    },
+    "desktop": true,
+    "apply": "backend_restart",
+    "config": {
+      "AMADEUS_MEMORY_USE_ENABLED": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Let the character look up memories",
+          "zh-CN": "允许角色查阅记忆"
+        },
+        "description": {
+          "en-US": "Look up saved notes and eligible chat history when needed. A cloud character’s model provider may receive candidate excerpts for selection and the evidence used to reply.",
+          "zh-CN": "按需查阅已有笔记和获准的会话原话。使用云端角色时，候选摘录可能发给该角色的模型服务商进行筛选，入选依据也会发给服务商用于回答。"
+        },
+        "default": false
+      },
+      "AMADEUS_MEMORY_EXTRACTION_ENABLED": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Automatically build memories from new chats",
+          "zh-CN": "从新对话自动积累记忆"
+        },
+        "description": {
+          "en-US": "Index eligible new messages locally. With your DeepSeek API key configured, DeepSeek Flash at api.deepseek.com receives their text, speaker roles, and record times to suggest memories in the background. This can run even when character lookup is off.",
+          "zh-CN": "将获准的新消息纳入本地记忆索引。配置 DeepSeek API 密钥后，后台会发送这些消息的原文、说话者角色和记录时间给 DeepSeek Flash（api.deepseek.com）生成记忆建议。角色查阅关闭时，此项也可独立运行。"
+        },
+        "default": false
       }
     }
   },
@@ -607,6 +674,73 @@ export const catalogGroups: CatalogGroup[] = [
     "apply": "backend_restart"
   },
   {
+    "id": "anthropic",
+    "title": {
+      "en-US": "Anthropic (Claude)",
+      "zh-CN": "Anthropic (Claude)"
+    },
+    "description": {
+      "en-US": "Native Anthropic Messages API for Main Chat. Supports Claude 4.7-generation and later models. The API key is shared with the ACP Claude preset.",
+      "zh-CN": "主聊天使用的原生 Anthropic Messages API。支持 Claude 4.7 代及之后的模型。API 密钥与 ACP Claude 预设共用。"
+    },
+    "desktop": true,
+    "config": {
+      "ANTHROPIC_API_KEY": {
+        "type": "string",
+        "title": {
+          "en-US": "API key",
+          "zh-CN": "API 密钥"
+        },
+        "secret": true,
+        "example_active": false
+      },
+      "ANTHROPIC_BASE_URL": {
+        "type": "url",
+        "title": {
+          "en-US": "Base URL",
+          "zh-CN": "基础 URL"
+        },
+        "description": {
+          "en-US": "Leave empty for the official Anthropic endpoint.",
+          "zh-CN": "留空则使用 Anthropic 官方端点。"
+        },
+        "default": "",
+        "schemes": [
+          "http",
+          "https"
+        ],
+        "allow_empty": true,
+        "example_active": false
+      },
+      "ANTHROPIC_MODEL_NAME": {
+        "type": "string",
+        "title": {
+          "en-US": "Model",
+          "zh-CN": "模型"
+        },
+        "default": "claude-sonnet-5-5",
+        "example_active": true
+      },
+      "ANTHROPIC_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Effort",
+          "zh-CN": "推理强度"
+        },
+        "default": "low",
+        "options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "example_active": true
+      }
+    },
+    "apply": "backend_restart"
+  },
+  {
     "id": "bedrock",
     "title": {
       "en-US": "AWS Bedrock",
@@ -756,6 +890,10 @@ export const catalogGroups: CatalogGroup[] = [
         "title": {
           "en-US": "Role reply temperature",
           "zh-CN": "角色回复温度"
+        },
+        "description": {
+          "en-US": "Has no effect on the OpenAI and Anthropic providers, which send no sampling parameters.",
+          "zh-CN": "对 OpenAI 和 Anthropic provider 无效，它们不发送采样参数。"
         },
         "default": 0.7,
         "min": 0,
@@ -1210,6 +1348,13 @@ export const catalogGroups: CatalogGroup[] = [
             }
           },
           {
+            "value": "anthropic",
+            "label": {
+              "en-US": "Anthropic (Claude)",
+              "zh-CN": "Anthropic (Claude)"
+            }
+          },
+          {
             "value": "gemini",
             "label": {
               "en-US": "Gemini",
@@ -1255,33 +1400,6 @@ export const catalogGroups: CatalogGroup[] = [
         "example_active": true
       }
     }
-  },
-  {
-    "id": "acp_credentials",
-    "title": {
-      "en-US": "ACP credentials",
-      "zh-CN": "ACP 凭据"
-    },
-    "description": {
-      "en-US": "Credentials for explicitly configured ACP agents.",
-      "zh-CN": "供已明确配置的 ACP 代理使用的凭据。"
-    },
-    "desktop": true,
-    "config": {
-      "ANTHROPIC_API_KEY": {
-        "type": "string",
-        "title": {
-          "en-US": "Anthropic API key",
-          "zh-CN": "Anthropic API 密钥"
-        },
-        "secret": true,
-        "scope": "session",
-        "example_active": false
-      }
-    },
-    "section": "providers",
-    "order": 12,
-    "apply": "backend_restart"
   },
   {
     "id": "codex",

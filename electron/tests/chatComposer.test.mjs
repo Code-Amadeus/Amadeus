@@ -5,7 +5,7 @@ import ts from 'typescript'
 import { loadTypeScript } from './helpers/loadTypeScript.mjs'
 
 const profiles = loadTypeScript(new URL('../src/renderer/components/chatModelCapabilities.ts', import.meta.url))
-const catalog = ['deepseek', 'openai', 'gemini', 'bedrock', 'local', 'hybrid', 'hybrid2', 'hybrid3']
+const catalog = ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock', 'local', 'hybrid', 'hybrid2', 'hybrid3']
 const configured = ids => ids.map(id => ({ id, configured: true }))
 
 test('the model menu lists configured profiles by raw ID and always keeps the current one', () => {
@@ -21,9 +21,15 @@ test('the model menu lists configured profiles by raw ID and always keeps the cu
 
 test('every main-chat profile maps to the connection groups it needs', () => {
   assert.deepEqual(catalog.map(profile => profiles.chatProfileConnections(profile)), [
-    ['deepseek'], ['openai'], ['gemini'], ['bedrock'], ['local'],
+    ['deepseek'], ['openai'], ['gemini'], ['anthropic'], ['bedrock'], ['local'],
     ['hybrid_local', 'bedrock'], ['hybrid_local', 'deepseek'], ['hybrid_local', 'openai'],
   ])
+})
+
+test('the Anthropic profile is offered once its key is configured and never accepts images', () => {
+  assert.deepEqual(profiles.configuredChatProfiles(catalog, configured(['anthropic']), 'deepseek'), ['deepseek', 'anthropic'])
+  assert.equal(profiles.chatProviderSupportsImages('anthropic'), false)
+  assert.equal(profiles.chatProviderSupportsImages('openai'), true)
 })
 
 // Layout contracts of the production ChatPage JSX.
@@ -46,7 +52,7 @@ const byClass = (root, className) => elements(root, node => attribute(node, 'cla
 test('the chat header owns the render toggle: pressed while requested, disabled offline', () => {
   const [bar] = byClass(tree, 'chat-bar')
   assert.ok(bar, 'chat header')
-  const [toggle] = elements(bar, node => opening(node).tagName.getText(tree) === 'SettingsButton' && attribute(node, 'aria-pressed') !== undefined)
+  const [toggle] = elements(bar, node => opening(node).tagName.getText(tree) === 'SettingsButton' && attribute(node, 'title') === "t('Character render')")
   assert.ok(toggle, 'render toggle in the chat header')
   assert.equal(attribute(toggle, 'aria-pressed'), 'renderRequested')
   assert.equal(attribute(toggle, 'onClick'), 'onToggleRender')

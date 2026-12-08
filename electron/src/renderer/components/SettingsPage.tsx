@@ -25,6 +25,7 @@ import {
   buildLocalModelConnectionCatalog,
   buildOptionalModelServiceCatalog,
   buildRemoteModelConnectionCatalog,
+  REMOTE_MODEL_CONNECTION_IDS,
 } from './modelConnectionCatalog'
 import { buildVoiceConfigurationCatalog, voiceConfigurationSections } from './voiceConfigurationCatalog'
 import ExtensionSettings from './ExtensionSettings'
@@ -47,6 +48,32 @@ interface Props {
   reconnectBackend: () => Promise<void>
   /** Settings › Diagnostics content (runtime status, server log and controls), owned by the App. */
   diagnostics?: ReactNode
+}
+
+function MemoryRuntimeStatus({ send, connected }: Pick<Props, 'send' | 'connected'>) {
+  const { t } = useI18n()
+  const [runtime, setRuntime] = useState<Record<string, unknown> | null>(null)
+  useEffect(() => {
+    setRuntime(null)
+    if (!connected) return
+    let active = true
+    send('memory.status', {}).then(result => {
+      if (active && result.ok === true && typeof result.runtime === 'object') {
+        setRuntime(result.runtime as Record<string, unknown>)
+      }
+    }).catch(() => {})
+    return () => { active = false }
+  }, [connected, send])
+
+  return <div className="settings-meta-text" role="status">
+    {runtime === null ? t('Memory status is available when the backend connects.')
+      : typeof runtime.sdk_version === 'string' ? t('Eidema {version} installed', { version: runtime.sdk_version })
+      : t('Eidema is missing from the backend. Run uv sync --locked in Amadeus.')}
+    {runtime?.extraction_enabled === true && runtime.maintenance === 'unavailable'
+      ? <div>{t('Background formation is unavailable. Check the DeepSeek API key in Models.')}</div> : null}
+    {runtime?.use_enabled === true && runtime.semantic_state === 'unavailable'
+      ? <div>{t('Semantic memory search is unavailable. See the installation guide to prepare the model.')}</div> : null}
+  </div>
 }
 
 // 'extensions' is the Plugins presentation; Settings itself lists the sections below.
@@ -934,6 +961,7 @@ export default function SettingsPage({ send, subscribe, connected, reconnectBack
     }
   }
   const startupConfiguration = catalogConfiguration('desktop_startup', desktop)
+  const memoryConfiguration = catalogConfiguration('memory', desktop)
   const interfaceConfiguration = catalogConfiguration('desktop_interface', desktop)
   const renderRuntimeGroup = (id: string, icon: FluentIconName) => {
     const group = catalogGroups.find(group => group.id === id)!
@@ -1061,7 +1089,7 @@ export default function SettingsPage({ send, subscribe, connected, reconnectBack
     ...backendModelRoles.filter(group => !modelRoleCatalog.some(base => base.id === group.id)),
   ]
   const mainModelProvider = val('llm_provider').trim().toLowerCase()
-  const remoteModelConnectionIds = new Set(['deepseek', 'openai', 'gemini', 'bedrock'])
+  const remoteModelConnectionIds = new Set<string>(REMOTE_MODEL_CONNECTION_IDS)
   const backendRemoteModelConnections = modelConnections.filter(group => remoteModelConnectionIds.has(group.id))
   const remoteModelConnections = mergeGroups(buildRemoteModelConnectionCatalog(mainModelProvider, catalogDesktop), backendRemoteModelConnections)
   const backendLocalModelConnections = modelConnections.filter(group => ['local', 'hybrid_local'].includes(group.id))
@@ -1224,6 +1252,8 @@ export default function SettingsPage({ send, subscribe, connected, reconnectBack
       }
     } else if (targetSection === 'general') {
       anchor = targetId?.includes('visual') ? 'settings-vision' : targetId?.includes('translation') ? 'settings-language' : ''
+    } else if (targetSection === 'providers' && targetId === 'application_interaction') {
+      anchor = 'settings-auip-interaction'
     }
     if (anchor) window.setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
   }, [openCharacters, setSection])
@@ -1373,6 +1403,11 @@ export default function SettingsPage({ send, subscribe, connected, reconnectBack
                 </SettingsGroup>
                 <SettingsGroup title="Characters" detail="Manage personalities, artwork, voice and reference knowledge together."
                   action={<SettingsButton onClick={() => openCharacters('overview')}>{t('Open Characters')}</SettingsButton>} />
+                <SettingsGroup title={memoryConfiguration.label} detail={memoryConfiguration.description}>
+                  <MemoryRuntimeStatus send={send} connected={connected} />
+                  {memoryConfiguration.fields.map(field =>
+                    <StartupFieldRow key={field.key} field={field} desktop={desktop} onSave={handleStartupSave} />)}
+                </SettingsGroup>
                 <div id="settings-language"><SettingsGroup title={catalogGroups.find(group => group.id === 'presentation')!.title['en-US']} detail={catalogGroups.find(group => group.id === 'presentation')!.description['en-US']}>
                   {interfaceConfiguration.fields.filter(field => field.key !== 'AMADEUS_UI_THEME').map(field => field.key === 'AMADEUS_UI_LOCALE'
                     ? <ComboCard key={field.key} icon="Language" title={field.label} content={field.description || ''} value={locale}
@@ -1579,6 +1614,9 @@ export default function SettingsPage({ send, subscribe, connected, reconnectBack
                   {(Array.isArray(config.acp_credentials) ? config.acp_credentials as StartupField[] : []).map(field =>
                     <StartupFieldRow key={field.key} field={field} desktop={desktop} onSave={handleStartupSave}/>)}
                 </SettingsGroup>
+                <div id="settings-auip-interaction"><SettingsGroup title={catalogGroups.find(group => group.id === 'auip_interaction')!.title['en-US']} detail={catalogGroups.find(group => group.id === 'auip_interaction')!.description['en-US']}>
+                  {renderRuntimeGroup('auip_interaction', 'CommandPrompt')}
+                </SettingsGroup></div>
                 <SettingsGroup title="Artifact appearance" detail="Generation preferences for new interactive apps. Save and restart the backend to apply.">
                   {artifactConfiguration.map(group => <ConfigurationCard key={group.id} group={group} desktop={desktop} onSave={handleStartupSave} icon="Palette" />)}
                 </SettingsGroup>

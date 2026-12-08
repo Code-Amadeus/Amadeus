@@ -50,3 +50,44 @@ def test_bedrock_logs_routing_facts_and_configured_not_effective_cache_ttl(monke
     assert "configured_ttl_seconds=3600" in caplog.text
     assert "does not send cache controls" in caplog.text
     assert "synthetic-secret" not in caplog.text
+
+
+@pytest.mark.parametrize("base_url", ["", "https://gateway.invalid/anthropic"])
+def test_anthropic_initialization_uses_host_settings_and_logs_no_secret(monkeypatch, caplog, base_url):
+    from llm import client
+    built = []
+    sdk = object()
+
+    def construct(**kwargs):
+        built.append(kwargs)
+        return sdk
+
+    # A cleared desktop field reaches the process as an empty variable; the
+    # SDK must not read it, or any other credential source, on its own.
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=construct))
+    for key, value in {
+        "LLM_PROVIDER": "anthropic", "anthropic_client": None,
+        "ANTHROPIC_API_KEY": "synthetic-secret", "ANTHROPIC_BASE_URL": base_url,
+        "ANTHROPIC_MODEL_NAME": "synthetic-model",
+    }.items():
+        monkeypatch.setattr(client, key, value)
+    caplog.set_level(logging.DEBUG, logger=client.__name__)
+    assert client.init_llm_client() is sdk
+    assert client.anthropic_client is sdk
+    assert built == [{"api_key": "synthetic-secret", "base_url": base_url or "https://api.anthropic.com"}]
+    assert "synthetic-model" in caplog.text
+    assert "synthetic-secret" not in caplog.text and "gateway.invalid" not in caplog.text
+
+
+def test_anthropic_sdk_is_imported_only_when_its_provider_is_selected():
+    import subprocess
+
+    # anthropic is a core dependency, but like boto3 for Bedrock it loads only
+    # when selected, so it can later move to an extra without code changes.
+    probe = ("import sys; import llm.client as c; "
+             "assert 'anthropic' not in sys.modules, 'imported at module load'; "
+             "c.LLM_PROVIDER = 'anthropic'; c.ANTHROPIC_API_KEY = 'test-key'; c.init_llm_client(); "
+             "assert 'anthropic' in sys.modules")
+    result = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]

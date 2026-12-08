@@ -19,6 +19,7 @@ import asyncio
 from contextlib import ExitStack
 import itertools
 import json
+import os
 from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
@@ -46,6 +47,11 @@ SYNTHETIC_ENV = {
     "LOCALAPPDATA": "C:/snapshot/appdata",
     "USERPROFILE": "C:/snapshot/home",
 }
+
+
+def _capture_process_environment(capture_env: dict[str, str]) -> dict[str, str]:
+    platform_env = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if "SYSTEMROOT" in os.environ else {}
+    return capture_env | platform_env
 
 
 def _json(value: object) -> str:
@@ -77,7 +83,8 @@ def _capture_prompts(character_id: str = "kurisu", override: str = "", startup_f
         # Windows creates a private socketpair for the event loop. Initialize
         # it before denying connections; all production I/O remains guarded.
         runner.get_loop()
-        stack.enter_context(patch.dict("os.environ", capture_env, clear=True))
+        stack.enter_context(patch.dict(
+            "os.environ", _capture_process_environment(capture_env), clear=True))
         stack.enter_context(patch.object(environment, "load_project_environment",
                                         return_value=settings_reader))
         stack.enter_context(patch.dict(sys.modules, {"tts.pipeline": language}))
@@ -385,7 +392,10 @@ def _capture_prompts(character_id: str = "kurisu", override: str = "", startup_f
             startup_facts["english_editor"] = prompts.get_character_prompt_config()
             settings.RAG_ENABLED = True
             rag_calls = []
-            service = SimpleNamespace(reference=lambda query: rag_calls.append(query) or "Synthetic Kurisu corpus")
+            async def reference_async(query):
+                rag_calls.append(query)
+                return "Synthetic Kurisu corpus"
+            service = SimpleNamespace(reference_async=reference_async)
             with patch.object(rag, "get_character_rag", return_value=service):
                 startup_facts["rag_result"] = runner.run(rag.role_character_reference("synthetic topic"))
             startup_facts["rag_calls"] = rag_calls
@@ -413,6 +423,16 @@ def _isolated_capture(character_id: str = "kurisu", override: str = "", *, inclu
 @pytest.fixture(scope="module")
 def captured_prompts():
     return _isolated_capture()
+
+
+def test_capture_process_environment_keeps_systemroot_without_other_host_variables(monkeypatch):
+    monkeypatch.setenv("SYSTEMROOT", "C:/snapshot-windows")
+    monkeypatch.setenv("AMADEUS_SNAPSHOT_HOST_ONLY", "host-only")
+    environment = _capture_process_environment({"AMADEUS_SNAPSHOT_SETTING": "synthetic"})
+    with patch.dict("os.environ", environment, clear=True):
+        assert os.environ["SYSTEMROOT"] == "C:/snapshot-windows"
+        assert os.environ["AMADEUS_SNAPSHOT_SETTING"] == "synthetic"
+        assert "AMADEUS_SNAPSHOT_HOST_ONLY" not in os.environ
 
 
 def test_character_prompts_match_recorded_utf8_bytes(captured_prompts):
