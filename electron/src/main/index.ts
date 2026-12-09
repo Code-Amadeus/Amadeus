@@ -747,16 +747,7 @@ function normalizeWallpaperBridge(raw: unknown): WallpaperBridgeDescriptor | nul
   }
 }
 
-// The full-display surface spans the display hosting the wallpaper so its
-// controls track the screen the user picked in the wallpaper monitor setting.
-// Until #311's resolver lands, AMADEUS_WALLPAPER_MONITOR matches an Electron
-// display label or id; primary is the fallback.
 function electronSliceDisplay(): Electron.Display {
-  const wanted = (process.env.AMADEUS_WALLPAPER_MONITOR || '').trim()
-  if (wanted) {
-    const match = screen.getAllDisplays().find(d => d.label === wanted || String(d.id) === wanted)
-    if (match) return match
-  }
   return screen.getPrimaryDisplay()
 }
 
