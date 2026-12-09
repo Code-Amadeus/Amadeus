@@ -88,8 +88,20 @@ export function dotenvConfiguredTarget(text: string, key: string = WALLPAPER_MON
   const trimmed = raw.replace(/^\s+/, '')
   let value: string
   if (trimmed.startsWith("'")) {
-    const end = trimmed.indexOf("'", 1)
-    value = end === -1 ? trimmed.slice(1) : trimmed.slice(1, end)
+    // python-dotenv single quotes are literal except for the two escapes it
+    // does process: \\ collapses to \ and \' to ' — an escaped quote never
+    // terminates the value. Other backslashes stay literal.
+    value = ''
+    for (let i = 1; i < trimmed.length; i++) {
+      const char = trimmed[i]
+      if (char === '\\' && i + 1 < trimmed.length && (trimmed[i + 1] === '\\' || trimmed[i + 1] === "'")) {
+        value += trimmed[i + 1]
+        i += 1
+        continue
+      }
+      if (char === "'") break
+      value += char
+    }
   } else if (trimmed.startsWith('"')) {
     value = ''
     const escapes: Record<string, string> = {
@@ -164,8 +176,12 @@ export function enumerateWindowsWallpaperMonitors(python: string, helperScript: 
   })
 }
 
-// Win32 reports physical-pixel rectangles; Electron's screen.dipToScreenRect
-// performs that conversion for each display's own DIP bounds.
+// Win32 reports physical-pixel rectangles and Electron reports DIP bounds, so
+// one side must convert before comparison. DIP is the exact direction: each
+// display's bounds are already the DIP conversion of its physical rectangle,
+// so screenToDipRect of the Win32 rectangle lands on them pixel-exact — while
+// the inverse dipToScreenRect inflates fractional scaling (e.g. 175%) beyond
+// the one-pixel tolerance and would reject a connected display.
 export function rectsMatchWithin(a: WallpaperRect, b: WallpaperRect, tolerance = 1): boolean {
   return Math.abs(a.x - b.x) <= tolerance && Math.abs(a.y - b.y) <= tolerance
     && Math.abs(a.width - b.width) <= tolerance && Math.abs(a.height - b.height) <= tolerance
@@ -180,14 +196,15 @@ export type WallpaperTargetResolution<D> =
 // one Electron display, or the session must not mount anywhere else.
 export function resolveWallpaperTargetDisplay<D>(target: string | undefined,
   monitors: WallpaperMonitorDescriptor[], displays: D[],
-  physicalBounds: (display: D) => WallpaperRect): WallpaperTargetResolution<D> {
+  displayDipBounds: (display: D) => WallpaperRect,
+  win32RectToDip: (rect: WallpaperRect) => WallpaperRect): WallpaperTargetResolution<D> {
   if (!target) return { status: 'default' }
   const descriptors = monitors.filter(monitor => monitor.deviceId === target)
   if (descriptors.length !== 1) return { status: descriptors.length > 1 ? 'ambiguous' : 'disconnected' }
-  const descriptor = descriptors[0]
-  const matches = displays.filter(display => rectsMatchWithin(physicalBounds(display), descriptor))
+  const descriptor = win32RectToDip(descriptors[0])
+  const matches = displays.filter(display => rectsMatchWithin(displayDipBounds(display), descriptor))
   if (matches.length !== 1) return { status: matches.length > 1 ? 'ambiguous' : 'unmatched' }
-  return { status: 'resolved', display: matches[0], descriptor }
+  return { status: 'resolved', display: matches[0], descriptor: descriptors[0] }
 }
 
 export function wallpaperTargetProblem(status: string, target: string): string {
@@ -206,10 +223,12 @@ export function wallpaperTargetProblem(status: string, target: string): string {
 // stays the DeviceId and strict correlation still applies when a session
 // starts.
 export function wallpaperMonitorOptions<D extends { label?: string }>(monitors: WallpaperMonitorDescriptor[],
-  displays: D[], physicalBounds: (display: D) => WallpaperRect): WallpaperMonitorOption[] {
+  displays: D[], displayDipBounds: (display: D) => WallpaperRect,
+  win32RectToDip: (rect: WallpaperRect) => WallpaperRect): WallpaperMonitorOption[] {
   const claimed = new Set<D>()
   return monitors.map(monitor => {
-    const display = displays.find(candidate => !claimed.has(candidate) && rectsMatchWithin(physicalBounds(candidate), monitor))
+    const dipRect = win32RectToDip(monitor)
+    const display = displays.find(candidate => !claimed.has(candidate) && rectsMatchWithin(displayDipBounds(candidate), dipRect))
     if (display) claimed.add(display)
     const name = monitor.monitor.replace(/^\\\\\.\\/, '')
     const label = [name, display?.label, `${monitor.width}\u00d7${monitor.height}`, monitor.primary ? 'Primary' : '']

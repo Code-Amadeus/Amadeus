@@ -2257,7 +2257,7 @@ ipcMain.handle('wallpaper-monitors.get', async event => {
       windowsWallpaperHelperScript(PROJECT_ROOT, process.resourcesPath, app.isPackaged))
     return {
       monitors: wallpaperMonitorOptions(monitors, screen.getAllDisplays(),
-        display => screen.dipToScreenRect(null, display.bounds)),
+        display => display.bounds, rect => screen.screenToDipRect(null, rect)),
     }
   } catch (error) {
     console.error('[windows-wallpaper] display enumeration failed:', error)
@@ -2628,7 +2628,7 @@ ipcMain.handle('electron-slice.open', async (event, bridge: unknown) => {
         const monitors = await enumerateWindowsWallpaperMonitors(getPythonCommand(),
           windowsWallpaperHelperScript(PROJECT_ROOT, process.resourcesPath, app.isPackaged))
         const resolution = resolveWallpaperTargetDisplay(target, monitors, screen.getAllDisplays(),
-          display => screen.dipToScreenRect(null, display.bounds))
+          display => display.bounds, rect => screen.screenToDipRect(null, rect))
         if (resolution.status !== 'resolved') {
           throw new Error(wallpaperTargetProblem(resolution.status, target))
         }

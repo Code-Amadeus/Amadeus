@@ -38,8 +38,11 @@ const wire = monitors.map(m => ({
   Monitor: m.monitor, DeviceId: m.deviceId, X: m.x, Y: m.y, Width: m.width, Height: m.height, Primary: m.primary,
 }))
 
-// Electron reports DIP bounds; screen.dipToScreenRect scales by the display's
-// own factor, recovering its physical rectangle within one pixel of rounding.
+// Synthetic screen topology: a display's DIP bounds are the conversion of its
+// physical Win32 rectangle at its own scale factor — exactly how Electron
+// derives display.bounds — and the converter answers like
+// screen.screenToDipRect: the display whose physical area contains the rect's
+// center contributes the scale factor, and fractional ratios round up.
 const scale = factor => ({ x, y, width, height }) => ({
   x: Math.round(x * factor), y: Math.round(y * factor),
   width: Math.round(width * factor), height: Math.round(height * factor),
@@ -48,37 +51,51 @@ const dip = factor => ({ x, y, width, height }) => ({
   x: Math.round(x / factor), y: Math.round(y / factor),
   width: Math.round(width / factor), height: Math.round(height / factor),
 })
-const displays = [
-  { id: 1, label: 'Main', scale: 1, dipBounds: dip(1)(primary) },
-  { id: 2, label: 'Right', scale: 1.5, dipBounds: dip(1.5)(secondary) },
-  { id: 3, label: 'Left', scale: 1, dipBounds: dip(1)(left) },
+const ceilDip = factor => ({ x, y, width, height }) => ({
+  x: Math.ceil(x / factor), y: Math.ceil(y / factor),
+  width: Math.ceil(width / factor), height: Math.ceil(height / factor),
+})
+const topology = [
+  { id: 1, label: 'Main', scaleFactor: 1, physical: primary },
+  { id: 2, label: 'Right', scaleFactor: 1.5, physical: secondary },
+  { id: 3, label: 'Left', scaleFactor: 1, physical: left },
 ]
-const physicalOf = display => scale(display.scale)(display.dipBounds)
+const displays = topology.map(({ physical, scaleFactor, ...rest }) => ({
+  ...rest, scaleFactor, dipBounds: ceilDip(scaleFactor)(physical),
+}))
+const dipBoundsOf = display => display.dipBounds
+const win32RectToDip = rect => {
+  const cx = rect.x + rect.width / 2
+  const cy = rect.y + rect.height / 2
+  const host = topology.find(({ physical }) => cx >= physical.x && cx < physical.x + physical.width
+    && cy >= physical.y && cy < physical.y + physical.height)
+  return ceilDip(host?.scaleFactor ?? 1)(rect)
+}
 
 test('blank or absent choices keep the historical primary-display behavior', () => {
   assert.equal(wallpaperMonitorTarget(undefined), undefined)
   assert.equal(wallpaperMonitorTarget(''), undefined)
   assert.equal(wallpaperMonitorTarget('   '), undefined)
-  assert.equal(resolveWallpaperTargetDisplay(undefined, monitors, displays, physicalOf).status, 'default')
-  assert.equal(resolveWallpaperTargetDisplay('', monitors, displays, physicalOf).status, 'default')
+  assert.equal(resolveWallpaperTargetDisplay(undefined, monitors, displays, dipBoundsOf, win32RectToDip).status, 'default')
+  assert.equal(resolveWallpaperTargetDisplay('', monitors, displays, dipBoundsOf, win32RectToDip).status, 'default')
 })
 
 test('an explicit choice resolves to exactly one Electron display', () => {
   const target = wallpaperMonitorTarget(` ${secondary.deviceId} `)
-  const resolution = resolveWallpaperTargetDisplay(target, monitors, displays, physicalOf)
+  const resolution = resolveWallpaperTargetDisplay(target, monitors, displays, dipBoundsOf, win32RectToDip)
   assert.equal(resolution.status, 'resolved')
   assert.equal(resolution.display.id, 2)
   assert.equal(resolution.descriptor.deviceId, secondary.deviceId)
 })
 
 test('negative display origins participate in correlation', () => {
-  const resolution = resolveWallpaperTargetDisplay(left.deviceId, monitors, displays, physicalOf)
+  const resolution = resolveWallpaperTargetDisplay(left.deviceId, monitors, displays, dipBoundsOf, win32RectToDip)
   assert.equal(resolution.status, 'resolved')
   assert.equal(resolution.display.id, 3)
 })
 
 test('a GDI device name is never a resolvable target', () => {
-  const resolution = resolveWallpaperTargetDisplay('\\\\.\\DISPLAY2', monitors, displays, physicalOf)
+  const resolution = resolveWallpaperTargetDisplay('\\\\.\\DISPLAY2', monitors, displays, dipBoundsOf, win32RectToDip)
   assert.equal(resolution.status, 'disconnected')
 })
 
@@ -92,7 +109,7 @@ test('a disconnected or ambiguous target reports without choosing a display', ()
       [...displays, { id: 4, label: 'Dup', scale: 1.5, dipBounds: dip(1.5)(secondary) }],
       secondary.deviceId, 'ambiguous'],
   ]) {
-    const resolution = resolveWallpaperTargetDisplay(target, monitorList, displayList, physicalOf)
+    const resolution = resolveWallpaperTargetDisplay(target, monitorList, displayList, dipBoundsOf, win32RectToDip)
     assert.equal(resolution.status, status)
     assert.ok(wallpaperTargetProblem(status, target).includes('DISPLAY'))
     assert.ok(!('display' in resolution))
@@ -118,7 +135,7 @@ test('a monitor without a DeviceId is omitted while valid monitors stay selectab
   const parsed = parseWallpaperMonitors({ monitors: [unidentified, wire[1], wire[0]] })
   assert.deepEqual(parsed, [secondary, primary], 'the unidentified entry never reaches resolution')
   // The valid secondary remains resolvable to its Electron display.
-  const resolution = resolveWallpaperTargetDisplay(secondary.deviceId, parsed, displays, physicalOf)
+  const resolution = resolveWallpaperTargetDisplay(secondary.deviceId, parsed, displays, dipBoundsOf, win32RectToDip)
   assert.equal(resolution.status, 'resolved')
   assert.equal(resolution.display.id, 2)
   // Even the unidentified entry's own GDI name cannot become a target.
@@ -136,7 +153,7 @@ test('a dotenv-only configured target resolves as the effective startup value', 
   assert.equal(startup.error, undefined)
   assert.equal(startup.target, secondary.deviceId)
   // …and that resolved value selects the secondary display, not the primary.
-  const resolution = resolveWallpaperTargetDisplay(startup.target, monitors, displays, physicalOf)
+  const resolution = resolveWallpaperTargetDisplay(startup.target, monitors, displays, dipBoundsOf, win32RectToDip)
   assert.equal(resolution.status, 'resolved')
   assert.equal(resolution.display.id, 2)
 })
@@ -145,7 +162,11 @@ test('dotenv parsing covers quoting, comments, duplicates and blank values', () 
   const id = secondary.deviceId
   assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR=${id}`), { status: 'value', value: id })
   assert.deepEqual(dotenvConfiguredTarget(`export AMADEUS_WALLPAPER_MONITOR=${id}`), { status: 'value', value: id })
-  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR='${id}'`), { status: 'value', value: id })
+  // Single quotes process only the \\ and \' escapes in python-dotenv, so a
+  // DeviceId's backslashes must be doubled there too — writing them unescaped
+  // collapses the leading pair and the value no longer matches any display.
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR='${id.replace(/\\/g, '\\\\')}'`), { status: 'value', value: id })
+  assert.notEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR='${id}'`).value, id)
   // Double quotes decode python-dotenv escapes, so backslashes must be doubled there.
   assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR="${id.replace(/\\/g, '\\\\')}"`), { status: 'value', value: id })
   // DeviceIds contain '#'; only whitespace-preceded hashes start comments.
@@ -192,7 +213,7 @@ test('no configuration anywhere keeps the primary-display default', () => {
 })
 
 test('monitor options persist the DeviceId and label by device name', () => {
-  const options = wallpaperMonitorOptions(monitors, displays, physicalOf)
+  const options = wallpaperMonitorOptions(monitors, displays, dipBoundsOf, win32RectToDip)
   assert.equal(options.length, 3)
   assert.deepEqual(options.map(o => o.monitor), monitors.map(m => m.deviceId))
   assert.match(options[0].label, /DISPLAY1/)
@@ -226,4 +247,35 @@ test('helper script path follows packaged resources layout', () => {
     path.join('root', 'electron', 'resources', 'windows-wallpaper', 'helper.py'))
   assert.equal(windowsWallpaperHelperScript('root', 'res', true),
     path.join('res', 'windows-wallpaper', 'helper.py'))
+})
+
+// --- Regression reproductions for Lucas1479's review cases (red until fixed) ---
+
+test('REPRO 175pct: connected 4K monitor at 175% scaling must resolve, not report unmatched', () => {
+  // Lucas1479's measured topology: Win32 physical 3840x2160, Electron DIP bounds
+  // 2195x1235, and screen.dipToScreenRect(null, bounds) inflates to 3842x2162.
+  const mon4k = {
+    monitor: '\\\\.\\DISPLAY1',
+    deviceId: '\\\\?\\DISPLAY#SAM4K175#1&a1b2c3d4&0&UID100#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+    x: 0, y: 0, width: 3840, height: 2160, primary: true,
+  }
+  // The maintainer-measured values: DIP bounds 2195x1235 are the exact
+  // screenToDipRect conversion of the physical rectangle (ceil of 3840/1.75
+  // and 2160/1.75), while the inverse dipToScreenRect inflates to 3842x2162 —
+  // beyond the one-pixel tolerance, which is why comparing in DIP is required.
+  assert.deepEqual(ceilDip(1.75)(mon4k), { x: 0, y: 0, width: 2195, height: 1235 })
+  assert.deepEqual(scale(1.75)(ceilDip(1.75)(mon4k)).width > mon4k.width - 1, true)
+  const dipBounds175 = ceilDip(1.75)(mon4k)
+  const display175 = { id: 11, label: '4K', scaleFactor: 1.75, dipBounds: dipBounds175 }
+  const resolution = resolveWallpaperTargetDisplay(mon4k.deviceId, [mon4k], [display175],
+    display => display.dipBounds, rect => ceilDip(1.75)(rect))
+  assert.equal(resolution.status, 'resolved')
+  if (resolution.status === 'resolved') assert.equal(resolution.display.id, 11)
+})
+
+test('REPRO dotenv: single-quoted escaped backslashes collapse like python-dotenv', () => {
+  const id = secondary.deviceId
+  const doubled = id.replace(/\\/g, '\\\\')
+  // python-dotenv parses the single-quoted doubled-backslash form to the real DeviceId.
+  assert.deepEqual(dotenvConfiguredTarget(`AMADEUS_WALLPAPER_MONITOR='${doubled}'`), { status: 'value', value: id })
 })
