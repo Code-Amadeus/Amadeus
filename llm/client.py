@@ -24,7 +24,7 @@ from openai import OpenAI
 
 from config.settings import (
     DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL_NAME,
-    OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL_NAME,
+    OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL_NAME, OPENAI_REASONING_EFFORT,
     ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL_NAME, ANTHROPIC_EFFORT,
     GEMINI_API_KEY, GEMINI_MODEL_NAME,
     AWS_BEDROCK_BEARER_TOKEN, AWS_BEDROCK_AUTH_MODE, AWS_BEDROCK_REGION,
@@ -34,6 +34,7 @@ from config.settings import (
     AWS_BEDROCK_KEEPALIVE_EXPIRY,
     LOCAL_LLM_TYPE, LOCAL_LLM_MODEL,
     LOCAL_LLM_URL, LOCAL_LLM_LM_STUDIO_URL, LOCAL_LLM_OLLAMA_URL,
+    LOCAL_LLM_OLLAMA_THINK, LOCAL_LLM_OLLAMA_CONTEXT,
     LLM_PROVIDER as DEFAULT_LLM_PROVIDER,
 )
 from reply_usage import anthropic_token_usage, token_usage
@@ -406,7 +407,9 @@ def remote_llm_messages_query(
         collector = on_text
         if role_request_profile is None:
             options = dict(model=requested_model, max_completion_tokens=max(1, int(max_tokens)),
-                           reasoning_effort="low", stream=on_text is not None)
+                           stream=on_text is not None)
+            if OPENAI_REASONING_EFFORT != "omit":
+                options["reasoning_effort"] = OPENAI_REASONING_EFFORT
             if provider_usage is not None and on_text is not None:
                 options["stream_options"] = {"include_usage": True}
             if json_output:
@@ -814,6 +817,10 @@ def _local_messages_query(
                 "num_predict": max(1, int(max_tokens)),
             },
         }
+        if LOCAL_LLM_OLLAMA_THINK != "model_default":
+            payload["think"] = LOCAL_LLM_OLLAMA_THINK == "on"
+        if str(LOCAL_LLM_OLLAMA_CONTEXT).strip():
+            payload["options"]["num_ctx"] = int(LOCAL_LLM_OLLAMA_CONTEXT)
         if on_text is not None:
             return _local_messages_stream(url, payload, timeout=timeout, on_text=on_text, ollama=True)
         response = requests.post(url, json=payload, timeout=float(timeout))

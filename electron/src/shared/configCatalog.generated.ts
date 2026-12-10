@@ -1261,6 +1261,51 @@ export const catalogGroups: CatalogGroup[] = [
             "ollama"
           ]
         }
+      },
+      "LOCAL_LLM_OLLAMA_THINK": {
+        "type": "enum",
+        "title": {
+          "en-US": "Ollama thinking",
+          "zh-CN": "Ollama 思考模式"
+        },
+        "description": {
+          "en-US": "Sent as think on Ollama chat requests. model_default leaves it to the model; thinking models such as Qwen3 think by default, which delays spoken replies.",
+          "zh-CN": "作为 think 随 Ollama 对话请求发送。model_default 由模型决定；Qwen3 等思考模型默认会思考，会延迟语音回复。"
+        },
+        "default": "model_default",
+        "options": [
+          "model_default",
+          "on",
+          "off"
+        ],
+        "example_active": false,
+        "visible_when": {
+          "LOCAL_LLM_TYPE": [
+            "ollama"
+          ]
+        }
+      },
+      "LOCAL_LLM_OLLAMA_CONTEXT": {
+        "type": "string",
+        "title": {
+          "en-US": "Ollama context size",
+          "zh-CN": "Ollama 上下文长度"
+        },
+        "description": {
+          "en-US": "Sent as options.num_ctx. Empty uses Ollama's default, which can be smaller than a long conversation.",
+          "zh-CN": "作为 options.num_ctx 发送。留空则使用 Ollama 默认值，可能小于长对话所需。"
+        },
+        "default": "",
+        "control": "number",
+        "min": 1,
+        "step": 1,
+        "example_active": false,
+        "example": "16384",
+        "visible_when": {
+          "LOCAL_LLM_TYPE": [
+            "ollama"
+          ]
+        }
       }
     },
     "apply": "backend_restart"
@@ -1306,6 +1351,28 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "模型"
         },
         "default": "gpt-5.4-mini",
+        "example_active": true
+      },
+      "OPENAI_REASONING_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Reasoning effort",
+          "zh-CN": "推理强度"
+        },
+        "description": {
+          "en-US": "Sent as reasoning_effort on Main Chat requests. Choose omit for compatible endpoints that reject the parameter, such as xAI Grok 4.",
+          "zh-CN": "作为 reasoning_effort 随主对话请求发送。若兼容端点不接受该参数（如 xAI Grok 4），请选择 omit。"
+        },
+        "default": "low",
+        "options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "omit"
+        ],
         "example_active": true
       }
     },
