@@ -1287,3 +1287,54 @@ def test_anthropic_refusal_reports_usage_before_failing(streaming):
     assert _usage_events(events, "claude-setting") == (["started", "usage"], [NEUTRAL_USAGE])
     report = receipt.report()
     assert (report["attempts"], report["known"], report["usage"]) == (1, 1, NEUTRAL_USAGE)
+
+
+@pytest.mark.parametrize("effort, sent", [("low", "low"), ("high", "high"), ("none", "none"), ("omit", None)])
+def test_openai_reasoning_effort_follows_the_setting(effort, sent):
+    from llm import client
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "openai"),
+        patch.object(client, "OPENAI_REASONING_EFFORT", effort),
+        patch.object(client, "init_llm_client", return_value=None),
+        patch.object(client, "llm_client", SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create)))),
+    ):
+        assert client.remote_llm_messages_query(MESSAGES, json_output=False) == "ok"
+    assert len(calls) == 1
+    assert calls[0].get("reasoning_effort") == sent
+    assert ("reasoning_effort" in calls[0]) == (sent is not None)
+
+
+@pytest.mark.parametrize("think, context, expected_think, expected_ctx", [
+    ("model_default", "", None, None),
+    ("off", "", False, None),
+    ("on", "16384", True, 16384),
+])
+def test_ollama_request_carries_the_think_and_context_settings(think, context, expected_think, expected_ctx):
+    from llm import client
+
+    calls = []
+
+    def post(_url, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"message": {"content": "ok"}})
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "local"),
+        patch.object(client, "LOCAL_LLM_TYPE", "ollama"),
+        patch.object(client, "LOCAL_LLM_OLLAMA_THINK", think),
+        patch.object(client, "LOCAL_LLM_OLLAMA_CONTEXT", context),
+        patch.object(client.requests, "post", side_effect=post),
+    ):
+        assert client.remote_llm_messages_query(MESSAGES, json_output=False) == "ok"
+    payload = calls[0]["json"]
+    assert payload.get("think") == expected_think
+    assert ("think" in payload) == (expected_think is not None)
+    assert payload["options"].get("num_ctx") == expected_ctx

@@ -40,6 +40,28 @@
       },
       "default": "gpt-5.4-mini",
       "example_active": true
+    },
+    "OPENAI_REASONING_EFFORT": {
+      "type": "enum",
+      "title": {
+        "en-US": "Reasoning effort",
+        "zh-CN": "推理强度"
+      },
+      "description": {
+        "en-US": "Sent as reasoning_effort on Main Chat requests. Choose omit for compatible endpoints that reject the parameter, such as xAI Grok 4.",
+        "zh-CN": "作为 reasoning_effort 随主对话请求发送。若兼容端点不接受该参数（如 xAI Grok 4），请选择 omit。"
+      },
+      "default": "low",
+      "options": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "omit"
+      ],
+      "example_active": true
     }
   },
   "apply": "backend_restart"
