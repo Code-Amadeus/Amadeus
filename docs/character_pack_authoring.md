@@ -21,6 +21,7 @@ character-pack/
   runtime_manifest.json
   graph_config.json
   spriteforge_mouth_config.json
+  sharp_frame_remap.json      (optional)
   textures/
     ... .ktx2
 ```
@@ -72,6 +73,13 @@ The renderer fits the character by this canvas rather than by each frame, so a
 frame larger than the canvas, for example one whose hair blows past its edge,
 extends beyond it, centred at the bottom, without changing the character's size.
 Packs without `canvas_size` are fitted frame by frame.
+
+`sharp_frame_remap.json` is optional. Clips that were frame-doubled with soft
+interpolated in-betweens alternate sharp and blurry frames during playback. The
+file maps each such frame to a sharp neighbour, as
+`{"clips": {"<clip label>": [<source frame index for each frame>, ...]}}`. A clip
+whose list length differs from its frame count plays unchanged. Generate it from
+decoded frames with `tools/sharp_frame_remap.py`.
 
 ## Graph semantics
 

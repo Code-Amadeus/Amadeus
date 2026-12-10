@@ -14,6 +14,7 @@ Usage::
 """
 from __future__ import annotations
 
+import json
 import logging
 import random
 import threading
@@ -34,6 +35,30 @@ from render.spriteforge_intent import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Optional pack file. Some clips are frame-doubled with soft interpolated
+# in-betweens, so playback alternates sharp and blurry frames (a visible strobe).
+# The file maps each soft frame to its sharp neighbour; tools/sharp_frame_remap.py
+# writes it. Packs without it play unchanged.
+SHARP_FRAME_REMAP_FILE = "sharp_frame_remap.json"
+
+
+def _load_sharp_frame_remaps(root: Path) -> dict[str, list[int]]:
+    path = Path(root) / SHARP_FRAME_REMAP_FILE
+    if not path.is_file():
+        return {}
+    try:
+        clips = json.loads(path.read_text(encoding="utf-8")).get("clips") or {}
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.warning("[SFAnimator] cannot read %s: %s", path.name, exc)
+        return {}
+    remaps = {}
+    for label, remap in clips.items():
+        if isinstance(remap, list) and all(isinstance(i, int) and 0 <= i < len(remap) for i in remap):
+            remaps[str(label)] = remap
+    logger.info("[SFAnimator] sharp-frame remaps loaded for %d clips", len(remaps))
+    return remaps
+
 
 GRAPH_CONFIG_PATH = SPRITEFORGE_GRAPH_CONFIG
 MOUTH_CONFIG_PATH = SPRITEFORGE_MOUTH_CONFIG
@@ -508,6 +533,7 @@ class SpriteForgeAnimator:
         if pack is None:
             return
         raw_clips = pack.manifest["clips"]
+        sharp_remaps = _load_sharp_frame_remaps(pack.root)
         for node in self._graph["nodes"]:
             emotion = node["label"]
             clip = raw_clips.get(emotion)
@@ -518,7 +544,12 @@ class SpriteForgeAnimator:
             interval_ms = int(clip["frameIntervalMs"])
             phase = str(clip.get("phase") or "loop")
             urls = [path.resolve().as_uri() for path in frames]
-            clip_config = self._clip_config(clip, interval_ms, pack.canvas_size)
+            remap = sharp_remaps.get(emotion)
+            if remap is not None and len(remap) != len(frames):
+                logger.warning("[SFAnimator] sharp-frame remap for %s has %d entries, clip has %d frames; ignored",
+                               emotion, len(remap), len(frames))
+                remap = None
+            clip_config = self._clip_config(clip, interval_ms, pack.canvas_size, frame_remap=remap)
             self.engine.load_sprite_frames(emotion, urls)
             self.engine.set_idle_frame_interval_ms(emotion, interval_ms)
             if clip_config:
@@ -638,7 +669,8 @@ class SpriteForgeAnimator:
         logger.info("[SFAnimator] mouth profiles loaded: %d", loaded)
 
     @staticmethod
-    def _clip_config(clip: dict, interval_ms: int, canvas: tuple[int, int] | None) -> dict:
+    def _clip_config(clip: dict, interval_ms: int, canvas: tuple[int, int] | None,
+                     frame_remap: list[int] | None = None) -> dict:
         """Playback and fit settings the page needs for one clip. The canvas lets the
         page fit every clip alike, whatever the size of an individual frame."""
         config: dict = {}
@@ -646,6 +678,8 @@ class SpriteForgeAnimator:
             config.update(loopMode="once_then_hold", frameIntervalMs=interval_ms)
         if canvas:
             config.update(canvasWidth=canvas[0], canvasHeight=canvas[1])
+        if frame_remap:
+            config.update(frameRemap=list(frame_remap))
         return config
 
     def _frontend_runtime_payload(self) -> dict:

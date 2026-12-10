@@ -239,6 +239,34 @@ def test_packs_without_a_canvas_keep_frame_fitting(tmp_path: Path, monkeypatch) 
     assert engine.clip_configs == {}
 
 
+def test_pack_sharp_frame_remap_reaches_the_clip_config(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "kurisu"
+    _write_pack(root, canvas_size=[764, 1028])
+    (root / "sharp_frame_remap.json").write_text(json.dumps({"clips": {
+        "idle": [0],                  # matches the one-frame clip
+        "speaking_short": [0, 0],     # wrong length: ignored
+    }}), encoding="utf-8")
+    monkeypatch.setattr(animator_module, "SPRITEFORGE_RUNTIME_ROOT", root)
+    engine = _ClipConfigProbe()
+
+    assert SpriteForgeAnimator(engine).start() is True
+
+    assert engine.clip_configs["idle"] == {"canvasWidth": 764, "canvasHeight": 1028, "frameRemap": [0]}
+    assert engine.clip_configs["speaking_short"] == {"canvasWidth": 764, "canvasHeight": 1028}
+
+
+def test_unreadable_sharp_frame_remap_plays_clips_unchanged(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "kurisu"
+    _write_pack(root, canvas_size=[764, 1028])
+    (root / "sharp_frame_remap.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(animator_module, "SPRITEFORGE_RUNTIME_ROOT", root)
+    engine = _ClipConfigProbe()
+
+    assert SpriteForgeAnimator(engine).start() is True
+
+    assert engine.clip_configs["idle"] == {"canvasWidth": 764, "canvasHeight": 1028}
+
+
 def test_animator_is_optional_when_character_pack_is_absent(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(animator_module, "SPRITEFORGE_RUNTIME_ROOT", tmp_path / "missing")
     engine = _EngineProbe()

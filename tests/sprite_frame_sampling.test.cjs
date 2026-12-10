@@ -246,3 +246,25 @@ for (const fps of [30, 60]) {
     }
   });
 }
+async function remappedClip(fps,enabled) {
+  const state=setup(fps,enabled), s=state.sprite;
+  const remap=Array.from({length:120},(_,i)=>i%2?i-1:i);  // odd frames are soft in-betweens
+  s.loadFrames('normal',Array.from({length:120},(_,i)=>'frame-'+i));
+  s.setClipConfig('normal',{frameRemap:remap});
+  s.setIdleFrameIntervalMs('normal',17);
+  s._frameStore.replaceDemand('contract-preload',s._frameUrls.normal
+    .map((url,i)=>({url,i})).filter(({i})=>s._sampleFrameIndex('normal',i)===i)
+    .map(({url})=>({url,priority:99})));
+  await settled(s);
+  return state;
+}
+test('a pack frame remap shows soft in-betweens as their sharp neighbour and never decodes them',async()=>{
+  const {sprite:s,loads}=await remappedClip(30,true);
+  assert.ok(loads.length>0);
+  assert.ok(loads.every(url=>Number(url.slice(6))%2===0));
+  for(let i=0;i<120;i++){s._showFrame(i);assert.equal(s._activeFrameIdx%2,0);}
+});
+test('a pack frame remap also applies when texture sampling is disabled',async()=>{
+  const {sprite:s}=await remappedClip(30,false);
+  for(let i=0;i<120;i++){s._showFrame(i);assert.equal(s._activeFrameIdx,i%2?i-1:i);}
+});
