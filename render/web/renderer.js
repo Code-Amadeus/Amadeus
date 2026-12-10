@@ -367,6 +367,32 @@
       this._frameStore.replacePins("transition:" + key, list);
     }
 
+    // A once-then-hold copy of a clip that plays its frames backwards. It shares
+    // the clip's frame URLs, so textures load once. It has no video descriptor,
+    // so it always plays from static frames (the video decoder only runs forward).
+    reversedClipLabel(label) {
+      const urls = this._frameUrls[label];
+      if (!urls || !urls.length) return null;
+      const reversed = label + "@reverse";
+      const interval = this._frameIntervals[label] || this._clipConfigs[label]?.frameIntervalMs || 150;
+      this.loadFrames(reversed, urls.slice().reverse());
+      if (this._frameIntervals[reversed] !== interval) this.setIdleFrameIntervalMs(reversed, interval);
+      const source = this._clipConfigs[label] || {};
+      const config = { loopMode: "once_then_hold", frameIntervalMs: interval };
+      if (source.canvasWidth && source.canvasHeight) {
+        config.canvasWidth = source.canvasWidth;
+        config.canvasHeight = source.canvasHeight;
+      }
+      const current = this._clipConfigs[reversed];
+      if (!current || JSON.stringify(current) !== JSON.stringify(config)) this.setClipConfig(reversed, config);
+      return reversed;
+    }
+
+    hasTransitionFrames(fromEmotion, toEmotion) {
+      const frames = this._transitions[`${fromEmotion}->${toEmotion}`];
+      return !!(frames && frames.length);
+    }
+
     // ---- State control ----
 
     setEmotion(emotion, options) {
@@ -1211,6 +1237,9 @@
       this.postSpeechTimer = null;
       this.postSpeechHoldActive = false;
       this.deferredPresentationIntent = null;
+      // Entry clip of the current pose, and the reversed entry being played on release.
+      this.entryNodeId = null;
+      this.reversing = null;
       this.labelToIds = {};
       this.nodesById = {};
       this.nodeDurations = {};
@@ -1335,7 +1364,7 @@
       this.transitionHoldActive = false;
       this.sprite.setSpeaking(false);
       this.sprite.clearHold();
-      if (this.rootNodeId) this._playNode(this.rootNodeId, { release: true });
+      if (this.rootNodeId) this._releaseTo(this.rootNodeId);
       console.log("[SpriteForgeRuntime] released to root");
     }
 
@@ -1422,7 +1451,7 @@
             this.trigger(deferredIntent);
             return;
           }
-          if (releaseNodeId) this._playNode(releaseNodeId, { release: true });
+          if (releaseNodeId) this._releaseTo(releaseNodeId);
           if (releaseNodeId && releaseNodeId !== this.rootNodeId) {
             this._schedulePostSpeechReleaseAdvance(releaseNodeId);
           }
@@ -1431,6 +1460,12 @@
     }
 
     onCycleComplete(label) {
+      if (this.reversing && label === this.reversing.label) {
+        const nodeId = this.reversing.nodeId;
+        this.reversing = null;
+        this._playNode(nodeId, { release: true });
+        return;
+      }
       if (label !== this._label(this.currentNodeId)) return;
       if (!this.speechActive && this._has("transitionHoldLabels", label)) {
         this.transitionHoldActive = true;
@@ -1468,6 +1503,8 @@
 
     _playNode(nodeId, options) {
       if (!nodeId || !this.nodesById[nodeId]) return;
+      this.reversing = null;
+      this._trackEntry(this.currentNodeId, nodeId);
       this.currentNodeId = nodeId;
       this.transitionHoldActive = false;
       this.sprite.clearHold();
@@ -1476,6 +1513,53 @@
       // the only hop allowed to cross-fade, and only where the graph has no
       // authored release clip for it.
       this.sprite.setEmotion(label, { release: options && options.release === true });
+      this._prefetchNodeNeighborhood(nodeId);
+    }
+
+    // The entry clip that brought her from standing into the current pose: a
+    // transition clip entered from a non-performance node. Another transition
+    // (for example thinking -> serious) or a return to standing forgets it.
+    _trackEntry(fromNodeId, toNodeId) {
+      const from = this._label(fromNodeId), to = this._label(toNodeId);
+      let entry = this.entryNodeId;
+      if (this._has("transitionHoldLabels", to)) {
+        const fromPose = this._has("speakingReleaseLabels", from) || this._has("transitionHoldLabels", from);
+        entry = fromPose ? null : toNodeId;
+      } else if (!this._has("speakingReleaseLabels", to)) {
+        entry = null;
+      }
+      if (entry === this.entryNodeId) return;
+      this.entryNodeId = entry;
+      // Warm the reversed entry while she holds the pose, so the release starts at once.
+      const reversed = entry && this._reverseEnabled() ? this.sprite.reversedClipLabel(this._label(entry)) : null;
+      this._prefetchLabels(reversed ? [reversed] : [], "interactive", { reason: "release-reverse", headMs: 1000 });
+    }
+
+    _reverseEnabled() {
+      return this.cfg.reverseEntryOnRelease === true && typeof this.sprite.reversedClipLabel === "function";
+    }
+
+    // Release hop. Returning to the root from a pose that was entered through a
+    // transition clip plays that clip backwards first (when enabled and no
+    // transition frames are registered for the pair); the remaining hop then
+    // uses the ordinary release cross-fade.
+    _releaseTo(nodeId) {
+      const entry = nodeId === this.rootNodeId && this._reverseEnabled() ? this.entryNodeId : null;
+      const currentLabel = this._label(this.currentNodeId), targetLabel = this._label(nodeId);
+      const label = entry && !this.sprite.hasTransitionFrames?.(currentLabel, targetLabel)
+        ? this.sprite.reversedClipLabel(this._label(entry)) : null;
+      if (!label) {
+        this._playNode(nodeId, { release: true });
+        return;
+      }
+      this._trackEntry(this.currentNodeId, nodeId);
+      // She is logically back at the root: speech during the reversal starts
+      // from standing, and any played node ends the reversal.
+      this.currentNodeId = nodeId;
+      this.transitionHoldActive = false;
+      this.sprite.clearHold();
+      this.reversing = { label, nodeId };
+      this.sprite.setEmotion(label, { release: true });
       this._prefetchNodeNeighborhood(nodeId);
     }
 
