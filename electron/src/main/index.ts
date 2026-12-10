@@ -25,7 +25,8 @@ import {
 } from './wallpaperCanvasLifecycle.js'
 import { desktopPointHitsWindowRegions } from './wallpaperHitTesting.js'
 import { wallpaperWindowPolicy } from './wallpaperWindowPolicy.js'
-import { isWallpaperStartup } from './startupMode.js'
+import { normalizeSliceControlPositions, SliceControlPositionsStore } from './sliceControlPositions.js'
+import { isWallpaperStartup, wantsDraggableSliceControls } from './startupMode.js'
 import { managesWindowsWallpaper, recoverWindowsWallpaperHostExit, WINDOWS_WALLPAPER_STOP_TIMEOUT_MS, stopWallpaperForRenderer, WindowsWallpaperSession, windowsWallpaperDependencies } from './windowsWallpaper.js'
 import { WindowsWallpaperTray } from './windowsWallpaperTray.js'
 import { ApplicationLifecycle } from './appLifecycle.js'
@@ -318,6 +319,18 @@ function wantsWallpaper(): boolean {
     wallpaperStartup = isWallpaperStartup(process.argv, process.env, process.platform, values.AMADEUS_WINDOWS_STARTUP_MODE)
   }
   return wallpaperStartup
+}
+
+let sliceDraggableControls: boolean | undefined
+function wantsSliceDraggableControls(): boolean {
+  // Resolve once per launch alongside the startup-mode preference; the GUI
+  // flag is a desktop-restart setting.
+  if (sliceDraggableControls === undefined) {
+    const values = desktopSettings.snapshot(process.env).values as Record<string, string>
+    sliceDraggableControls = wantsDraggableSliceControls(process.env, process.platform,
+      values.AMADEUS_WALLPAPER_DRAGGABLE_CONTROLS)
+  }
+  return sliceDraggableControls
 }
 
 // Python backend management.
@@ -741,17 +754,23 @@ function normalizeWallpaperBridge(raw: unknown): WallpaperBridgeDescriptor | nul
   }
 }
 
+function electronSliceDisplay(): Electron.Display {
+  return screen.getPrimaryDisplay()
+}
+
 function electronSliceBounds(): Electron.Rectangle {
-  const display = screen.getPrimaryDisplay()
+  const display = electronSliceDisplay()
   const displayBounds = display.bounds
-  if (wallpaperWindowPolicy(process.platform).hostMode === 'scene') {
+  // The draggable-controls layout spans the whole display so the shaped
+  // window can host its controls anywhere on it.
+  if (wallpaperWindowPolicy(process.platform).hostMode === 'scene' || wantsSliceDraggableControls()) {
     return displayBounds
   }
   return electronCanvasBounds()
 }
 
 function electronCanvasBounds(): Electron.Rectangle {
-  const displayBounds = screen.getPrimaryDisplay().bounds
+  const displayBounds = electronSliceDisplay().bounds
   const left = Math.floor(displayBounds.x + displayBounds.width * electronSliceLayout.x)
   const top = Math.floor(displayBounds.y + displayBounds.height * electronSliceLayout.y)
   const right = Math.ceil(left + displayBounds.width * electronSliceLayout.width)
@@ -779,6 +798,7 @@ function electronSliceUrl(bridge: WallpaperBridgeDescriptor): string {
     return `http://127.0.0.1:${bridge.assetPort}/render/web/wallpaper_engine.html?${query.toString()}`
   }
   if (process.platform === 'win32') query.set('windowsComposer', '1')
+  if (wantsSliceDraggableControls()) query.set('freeControls', '1')
   return `http://127.0.0.1:${bridge.assetPort}/render/web/electron_slice.html?${query.toString()}`
 }
 
@@ -2641,6 +2661,24 @@ ipcMain.handle('electron-slice.set-shape', (event, boundsList: Electron.Rectangl
   electronSliceShape = normalizedRegions
   if (firstCommit) console.log(`[electron-slice] renderer shape committed: ${electronSliceShape.length} region(s)`)
   reconcileElectronSliceReadiness(window)
+  return true
+})
+// Positions are window-normalized, so they survive resolution changes; only a
+// trusted wallpaper surface may read or write them.
+const sliceControlPositions = new SliceControlPositionsStore(
+  path.join(USER_DATA_DIR, 'wallpaper-control-positions.json'),
+)
+function isElectronSliceRenderer(sender: Electron.WebContents): boolean {
+  return sender === electronSliceWindow?.webContents
+    || sender === electronCanvasLifecycle.window?.webContents
+}
+ipcMain.handle('electron-slice.control-positions.get', (event) => {
+  if (!isElectronSliceRenderer(event.sender)) return {}
+  return sliceControlPositions.read()
+})
+ipcMain.handle('electron-slice.control-positions.set', (event, positions: unknown) => {
+  if (!isElectronSliceRenderer(event.sender)) return false
+  sliceControlPositions.write(normalizeSliceControlPositions(positions))
   return true
 })
 ipcMain.handle('auip-app.open', async (
