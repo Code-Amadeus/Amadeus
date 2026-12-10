@@ -2,7 +2,7 @@
 
 Pi is the default daily-task agent reached through its native stdin/stdout JSONL RPC.
 It is not an ACP bridge and does not replace the Python Host. The runtime is
-pinned to `@earendil-works/pi-coding-agent@1.2.0`.
+pinned to `@earendil-works/pi-coding-agent@1.8.0`.
 
 ## Install and configure
 
@@ -240,7 +240,7 @@ arbitrary code, and approved shell commands have process-user access. Do not
 load untrusted extensions or treat the path checks as isolation from hostile
 code. No Pi process runs in the Electron UI process.
 
-## Pi 1.2.0 and Host-managed MCP
+## Host-managed MCP
 
 The managed runtime retains the existing file/web tools and adds direct tools
 and resources only from enabled MCP connections bound to Pi. The Host supplies
@@ -338,11 +338,10 @@ deadline remain unchanged; this does not authorize replay or automatic approval.
 
 Keep `package.json`, `package-lock.json` and the adapter's startup version check
 in sync. Install with `npm ci --ignore-scripts` in `agent_host/pi_runtime` (or the
-normal desktop installation), then restart the backend. Pi 1.2.0 no longer ships
-an npm shrinkwrap; the repository lockfile pins the complete tested tree. The
-Node requirement remains 22.19 or newer. Preserve a copy of the isolated Pi
-session/configuration directory before upgrading a deployment; restoring a
-1.2.0-written session with 0.86.1 is not a supported rollback guarantee.
+normal desktop installation), then restart the backend. The repository
+lockfile pins the complete tested tree. Use Node 22.19 or newer. Back up the
+isolated Pi session/configuration directory before upgrading so you can
+restore the matching data if you roll back Pi.
 
 The scope and acceptance boundary are recorded in
 [issue #222](https://github.com/Code-Amadeus/Amadeus/issues/222). Codemode/tool
