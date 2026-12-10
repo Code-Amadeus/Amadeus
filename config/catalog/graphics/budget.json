@@ -92,6 +92,18 @@
         "zh-CN": "姿势退场时淡出上一画面，范围 0–2000 毫秒。已为这对起止姿势登记的过渡帧优先播放。设为 0 可关闭淡化。重启后端并重新打开渲染画面后生效。"
       },
       "default": 200
+    },
+    "RENDER_POSE_RELEASE_REVERSE": {
+      "type": "boolean",
+      "title": {
+        "en-US": "Reverse the entry clip on release",
+        "zh-CN": "退场时倒放进入片段"
+      },
+      "default": false,
+      "description": {
+        "en-US": "Experimental. When a pose returns to standing, play the clip she entered it through backwards, then fade the rest. Transition frames registered for that pair of poses play instead. Plays from static frames. Restart the backend and reopen the render surface to apply.",
+        "zh-CN": "实验功能。姿势回到站立时，先倒放进入该姿势的片段，再淡化剩余部分。已为这对姿势登记的过渡帧优先播放。使用静态帧播放。重启后端并重新打开渲染画面后生效。"
+      }
     }
   },
   "apply": "backend_restart"
