@@ -30,7 +30,7 @@ class SyntheticMultilingualEmbedder:
 
 
 async def semantic_service(host, embedder_factory=SyntheticMultilingualEmbedder, *, threshold=.84):
-    await host.service.close()
+    await host.service.wait_closed()
     service = HostMemoryService(replace(host.config, semantic_enabled=True, semantic_threshold=threshold),
         project_for_session=lambda sid:host.project["id"], embedder_factory=embedder_factory)
     service.start()
@@ -177,7 +177,7 @@ async def test_panel_correction_retires_known_old_source_before_next_actual_fram
 
 async def test_loaded_model_attachment_waits_for_foreground_db_without_reloading(host):
     import threading
-    await host.service.close()
+    await host.service.wait_closed()
     loading, allow_model, db_started, allow_db = (threading.Event() for _ in range(4))
     calls = []
     def load():
