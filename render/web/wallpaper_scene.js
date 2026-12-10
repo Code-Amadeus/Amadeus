@@ -177,8 +177,14 @@
       this._bounds = bounds || this._bounds;
       if (!this.container || !this.frame || !this.text || !this._bounds) return;
       const b = this._bounds;
-      const width = Math.max(180, Math.min(b.width * 0.72, b.width - 24));
-      const height = Math.max(34, Math.min(width / this._aspect, b.height * 0.16));
+      const width = Math.max(180, Math.min(b.width * 0.88, b.width - 24));
+      const fontSize = Math.max(14, Math.min(30, Math.round(width / 26)));
+      this.text.style.fontSize = fontSize;
+      this.text.style.lineHeight = Math.round(fontSize * 1.32);
+      this.text.style.wordWrapWidth = width * 0.9;
+      // The frame grows with the wrapped text, so long lines stay inside it.
+      const height = Math.max(40, Math.min(Math.max(width / this._aspect, this.text.height + fontSize * 1.4),
+        b.height * 0.36));
       const x = b.x + (b.width - width) / 2;
       const y = b.y + b.height - height;
       this.frame.x = x;
@@ -187,10 +193,6 @@
         this.frame.width = width;
         this.frame.height = height;
       }
-      const fontSize = Math.max(11, Math.min(17, Math.round(width / 34)));
-      this.text.style.fontSize = fontSize;
-      this.text.style.lineHeight = Math.round(fontSize * 1.32);
-      this.text.style.wordWrapWidth = width * 0.82;
       this.text.x = x + width / 2;
       this.text.y = y + height * 0.52;
     },
