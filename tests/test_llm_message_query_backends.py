@@ -1318,6 +1318,9 @@ def test_openai_reasoning_effort_follows_the_setting(effort, sent):
     ("off", "", False, None),
     ("on", "16384", True, 16384),
     ("model_default", "   ", None, None),
+    ("", "", None, None),
+    ("   ", "4096", None, 4096),
+    (" on ", "", True, None),
     ("off", " 1 ", False, 1),
 ])
 def test_ollama_request_carries_the_think_and_context_settings(think, context, expected_think, expected_ctx, stream):
@@ -1362,6 +1365,21 @@ def test_invalid_ollama_context_is_rejected_before_dispatch(context):
         patch.object(client.requests, "post") as post,
     ):
         with pytest.raises(ValueError, match="LOCAL_LLM_OLLAMA_CONTEXT"):
+            client.remote_llm_messages_query(MESSAGES)
+        post.assert_not_called()
+
+
+@pytest.mark.parametrize("think", ["true", "ON", "1", "enabled"])
+def test_invalid_ollama_think_cannot_silently_disable_thinking(think):
+    from llm import client
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "local"),
+        patch.object(client, "LOCAL_LLM_TYPE", "ollama"),
+        patch.object(client, "LOCAL_LLM_OLLAMA_THINK", think),
+        patch.object(client.requests, "post") as post,
+    ):
+        with pytest.raises(ValueError, match="LOCAL_LLM_OLLAMA_THINK"):
             client.remote_llm_messages_query(MESSAGES)
         post.assert_not_called()
 

@@ -39,7 +39,7 @@ from config.settings import (
 )
 from reply_usage import anthropic_token_usage, token_usage
 from llm.gemini_client import create_gemini_client, generate_gemini_text
-from llm.local_backends import local_chat_url, ollama_context_size, require_llama_message_capacity
+from llm.local_backends import local_chat_url, ollama_context_size, ollama_think, require_llama_message_capacity
 
 logger = logging.getLogger(__name__)
 
@@ -817,8 +817,9 @@ def _local_messages_query(
                 "num_predict": max(1, int(max_tokens)),
             },
         }
-        if LOCAL_LLM_OLLAMA_THINK != "model_default":
-            payload["think"] = LOCAL_LLM_OLLAMA_THINK == "on"
+        think = ollama_think(LOCAL_LLM_OLLAMA_THINK)
+        if think is not None:
+            payload["think"] = think
         context_size = ollama_context_size(LOCAL_LLM_OLLAMA_CONTEXT)
         if context_size is not None:
             payload["options"]["num_ctx"] = context_size

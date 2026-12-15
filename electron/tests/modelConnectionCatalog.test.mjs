@@ -57,10 +57,12 @@ test('model inheritance and local engine selection retain independent saved inpu
   const hybrid = groups.find(group => group.id === 'hybrid_local')
   assert.equal(hybrid.fields.find(field => field.key === 'HYBRID_LOCAL_LLM_URL').value, snapshot.values.LOCAL_LLM_URL)
   assert.equal(hybrid.fields.find(field => field.key === 'HYBRID_LOCAL_LLM_MODEL').value, 'local-model')
-  assert.ok(groups[0].fields.some(field => field.key === 'LOCAL_LLM_OLLAMA_URL'))
+  const ollamaKeys = ['LOCAL_LLM_OLLAMA_URL', 'LOCAL_LLM_OLLAMA_CONTEXT', 'LOCAL_LLM_OLLAMA_THINK']
+  for (const key of ollamaKeys) assert.ok(groups[0].fields.some(field => field.key === key))
   assert.ok(!groups[0].fields.some(field => field.key === 'LOCAL_LLM_CLI_PATH'))
   const changed = exports.buildLocalModelConnectionCatalog('local', { values: { ...snapshot.values, LOCAL_LLM_TYPE: 'cli', HYBRID_LOCAL_LLM_MODEL: '' } })
   assert.equal(changed[0].fields.find(field => field.key === 'LOCAL_LLM_CLI_PATH').value, 'kept-cli')
+  assert.ok(!changed[0].fields.some(field => ollamaKeys.includes(field.key)))
   assert.equal(changed[1].fields.find(field => field.key === 'HYBRID_LOCAL_LLM_MODEL').value, '')
 })
 

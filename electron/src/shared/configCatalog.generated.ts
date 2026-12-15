@@ -1296,6 +1296,8 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "填入正整数作为 options.num_ctx 发送，留空则使用 Ollama 的默认上下文长度。"
         },
         "default": "",
+        "trim": true,
+        "allow_empty": true,
         "control": "number",
         "min": 1,
         "step": 1,
