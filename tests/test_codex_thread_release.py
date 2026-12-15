@@ -27,6 +27,7 @@ import tempfile
 from types import SimpleNamespace
 
 import psutil
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -332,6 +333,47 @@ def test_unconfirmed_release_is_observable_and_distinct() -> None:
         assert _release(result) == "release_unconfirmed"
         assert result.metadata["codex"]["thread_release_detail"] == "unsubscribed"
         assert sdk.unsubscribes == ["thread-1"]
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        asyncio.run(scenario(Path(temp_dir)))
+
+
+@pytest.mark.parametrize("late_unload", [False, True])
+def test_work_after_release_timeout_cannot_open_a_second_owner(late_unload: bool) -> None:
+    async def scenario(root: Path) -> None:
+        sdk = _FakeCodex(
+            [
+                _FakeThread("thread-1", _FakeTurn("turn-1", _success_events("turn-1"))),
+                _FakeThread("thread-2", _FakeTurn("turn-2", _success_events("turn-2"))),
+            ]
+        )
+        sdk.unload_on_unsubscribe = False
+        adapter = CodexAppServerAdapter(codex=sdk, release_confirm_timeout_s=0.5)
+
+        first = await adapter.run(_request(root, "first", write=True), "run-1", _drain)
+        assert first.status == "done"
+        assert _release(first) == "release_unconfirmed"
+        assert sdk.loaded == {"thread-1"}
+
+        sdk.unload_on_unsubscribe = True
+        second = await asyncio.wait_for(
+            adapter.run(_request(root, "second", write=True), "run-2", _drain), 2
+        )
+        assert second.status == "error"
+        assert "thread-1" in second.error
+        assert sdk.loaded == {"thread-1"}
+        assert sdk.order == [("open", "thread-1"), ("release", "thread-1")]
+
+        if late_unload:
+            sdk.loaded.remove("thread-1")
+            retry = await adapter.run(_request(root, "second", write=True), "run-3", _drain)
+            assert retry.status == "done"
+            assert _release(retry) == "released"
+            assert sdk.unsubscribes == ["thread-1", "thread-2"]
+        else:
+            assert await adapter.close() is None
+            assert sdk.unsubscribes == ["thread-1", "thread-1"]
+        assert sdk.loaded == set()
 
     with tempfile.TemporaryDirectory() as temp_dir:
         asyncio.run(scenario(Path(temp_dir)))

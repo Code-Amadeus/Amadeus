@@ -553,7 +553,8 @@ class CodexAppServerAdapter:
         # by thread id -> dependent Host run ids. The last ending run releases
         # the thread; while the set is non-empty the thread is deliberately
         # retained so sibling runs share one owner of the bound connections.
-        self._thread_runs: dict[str, set[str]] = {}
+        # None marks a release whose unload has not yet been confirmed.
+        self._thread_runs: dict[str, set[str] | None] = {}
         self._closed = False
         self._approval_condition = threading.Condition()
         # Clear while any thread release is being confirmed. Every codex-bound
@@ -682,18 +683,24 @@ class CodexAppServerAdapter:
             codex = await self._ensure_codex()
             await self._ensure_desktop_provider_config(codex)
             skill_notice = await codex.prepare_skills(cwd) if provider_skills(self.provider_id) else ''
-            while self._pending_releases:
+            while True:
                 await self._release_gate.wait()
-            async with self._sdk_lock:
-                # Opening a thread creates a new owner of the bound MCP
-                # connections, so it can only proceed after an earlier
-                # owner's unload confirmation concluded, never while that
-                # teardown is still unconfirmed.
-                if self._closed:
-                    raise RuntimeError("Codex adapter is closed")
-                thread = await self._open_thread(codex, request, cwd)
-                opened_thread_id = str(thread.id)
-                self._thread_runs.setdefault(opened_thread_id, set()).add(run_id)
+                async with self._sdk_lock:
+                    if self._closed:
+                        raise RuntimeError("Codex adapter is closed")
+                    if self._pending_releases:
+                        continue
+                    await self._confirm_prior_unloads(codex)
+                    if self._pending_releases:
+                        continue
+                    if self._closed:
+                        raise RuntimeError("Codex adapter is closed")
+                    thread = await self._open_thread(codex, request, cwd)
+                    opened_thread_id = str(thread.id)
+                    dependents = self._thread_runs.setdefault(opened_thread_id, set())
+                    assert dependents is not None
+                    dependents.add(run_id)
+                    break
             await emit(ProviderEvent(provider=self.provider_id, run_id=run_id,
                 type="session.opened", session=self._session(str(thread.id), request.session)))
             task_text = await self._prepare_desktop_handoff(
@@ -1130,8 +1137,9 @@ class CodexAppServerAdapter:
         if codex is None or not thread_id:
             return None
         dependents = self._thread_runs.get(thread_id)
-        if dependents is not None:
-            dependents.discard(run_id)
+        if dependents is None:
+            return None
+        dependents.discard(run_id)
         if dependents:
             return {"status": "shared", "detail": "thread_owned_by_dependent_run"}
         if result is not None and result.status == "orphaned":
@@ -1140,21 +1148,43 @@ class CodexAppServerAdapter:
             # the dead transport already released the runtime that owned it.
             # Keep the entry so close() still owns a graceful unsubscribe.
             return {"status": "retained", "detail": "native_outcome_unknown"}
-        self._thread_runs.pop(thread_id, None)
-        # Once this run decides to release, a later Work's open must wait for
-        # the conclusion. The gate is released even on failure so the next
-        # owner proceeds on the honest unconfirmed/failed state rather than
-        # deadlocking.
         pending_key = f"{thread_id}:{run_id}"
         self._pending_releases.add(pending_key)
         self._release_gate.clear()
         try:
             async with self._sdk_lock:
-                return await self._release_native_thread(codex, thread_id)
+                if self._closed:
+                    return None
+                if dependents:
+                    return {"status": "shared", "detail": "thread_owned_by_dependent_run"}
+                self._thread_runs[thread_id] = None
+                outcome = await self._release_native_thread(codex, thread_id)
+                if outcome["status"] == "released":
+                    self._thread_runs.pop(thread_id, None)
+                return outcome
         finally:
             self._pending_releases.discard(pending_key)
             if not self._pending_releases:
                 self._release_gate.set()
+
+    async def _confirm_prior_unloads(self, codex: Any) -> None:
+        for thread_id, dependents in tuple(self._thread_runs.items()):
+            if dependents is not None:
+                continue
+            loaded_list = getattr(codex, "thread_loaded_list", None)
+            error = f"Cannot open a Codex thread: unload of {thread_id} is unconfirmed"
+            if not callable(loaded_list):
+                raise RuntimeError(error)
+            try:
+                loaded = await asyncio.wait_for(
+                    self._thread_is_loaded(loaded_list, thread_id),
+                    timeout=self.release_confirm_timeout_s,
+                )
+            except Exception as exc:
+                raise RuntimeError(error) from exc
+            if loaded:
+                raise RuntimeError(error)
+            self._thread_runs.pop(thread_id, None)
 
     async def _release_native_thread(self, codex: Any, thread_id: str) -> dict[str, str]:
         """Unsubscribe one thread and confirm the App Server unloaded it."""
