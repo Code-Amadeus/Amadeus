@@ -543,6 +543,18 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "姿势退场时淡出上一画面，范围 0–2000 毫秒。已为这对起止姿势登记的过渡帧优先播放。设为 0 可关闭淡化。重启后端并重新打开渲染画面后生效。"
         },
         "default": 200
+      },
+      "RENDER_POSE_RELEASE_REVERSE": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Reverse the entry clip on release",
+          "zh-CN": "退场时倒放进入片段"
+        },
+        "default": false,
+        "description": {
+          "en-US": "Experimental. Reverse a completed entry only when the return to standing lacks a dedicated transition. Uses static frames. The fade setting is independent. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "实验功能。仅在缺少专用退场动画、入场片段已播完时，用静态帧倒放回到站姿。淡化时长独立生效。重启后端并重新打开渲染画面后生效。"
+        }
       }
     },
     "apply": "backend_restart"
