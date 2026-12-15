@@ -34,9 +34,17 @@ function runtime({ enabled = true, transitions = [] } = {}) {
   };
   const Runtime = runtimeClass();
   const r = new Runtime(sprite);
-  const nodes = ['idle', 'thinking_trans', 'thinking_loop', 'thinking_to_serious', 'serious_loop', 'speaking_short']
+  const nodes = ['idle', 'thinking_trans', 'thinking_loop', 'thinking_to_serious', 'serious_loop', 'speaking_short',
+    'speaking_trans', 'serious_to_thinking', 'serious_loop_2']
     .map(label => ({ id: label, label }));
   r.graph = { nodes, edges: [
+    { from: 'idle', to: 'thinking_trans', prob: 0 },
+    { from: 'idle', to: 'speaking_trans', prob: 0 },
+    { from: 'idle', to: 'speaking_short', prob: 0 },
+    { from: 'speaking_trans', to: 'serious_loop', prob: 1 },
+    { from: 'serious_loop', to: 'serious_to_thinking', prob: 1 },
+    { from: 'serious_to_thinking', to: 'thinking_loop', prob: 1 },
+    { from: 'thinking_loop', to: 'thinking_to_serious', prob: 0 },
     { from: 'thinking_trans', to: 'thinking_loop', prob: 1 },
     { from: 'thinking_to_serious', to: 'serious_loop', prob: 1 },
   ] };
@@ -44,11 +52,12 @@ function runtime({ enabled = true, transitions = [] } = {}) {
   r.labelToIds = Object.fromEntries(nodes.map(node => [node.label, [node.id]]));
   r.rootNodeId = 'idle';
   r.currentNodeId = 'idle';
+  const performances = nodes.map(node => node.label).filter(label => label !== 'idle');
   r.cfg = {
     reverseEntryOnRelease: enabled,
-    transitionHoldLabels: ['thinking_trans', 'thinking_to_serious'],
-    speakingReleaseLabels: ['thinking_trans', 'thinking_loop', 'thinking_to_serious', 'serious_loop', 'speaking_short'],
-    nonEmotionSpeakingLabels: ['thinking_trans', 'thinking_loop', 'thinking_to_serious', 'serious_loop', 'speaking_short'],
+    transitionHoldLabels: ['thinking_trans', 'thinking_to_serious', 'speaking_trans'],
+    speakingReleaseLabels: performances,
+    nonEmotionSpeakingLabels: performances,
     defaultSpeakingTriggerLabel: 'speaking_short',
     postSpeechHoldSec: 0.01,
   };
@@ -62,12 +71,17 @@ function enterThinking(r) {
   assert.equal(r.currentNodeId, 'thinking_loop');
 }
 
-test('release from a pose plays its entry clip backwards, then fades to standing', () => {
+test('release from a pose plays its entry clip backwards, then fades to standing', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { r, calls } = runtime();
   enterThinking(r);
   assert.deepEqual(calls.find(call => call[0] === 'prefetch'), ['prefetch', 'thinking_trans@reverse']);
   calls.length = 0;
-  r.release();
+  r.release({ presentation_handoff: 'after_speech' });
+  assert.equal(r.postSpeechHoldActive, true);
+  assert.equal(r.currentNodeId, 'thinking_loop');
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(100);
   assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['thinking_trans@reverse', true]]);
   assert.equal(r.currentNodeId, 'idle');
   r.onCycleComplete('thinking_trans@reverse');
@@ -75,30 +89,73 @@ test('release from a pose plays its entry clip backwards, then fades to standing
   assert.equal(r.reversing, null);
 });
 
-test('the post-speech release reverses too', async () => {
+test('the post-speech release reverses too', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { r, calls } = runtime();
   enterThinking(r);
-  r.speechActive = true;
   calls.length = 0;
   r.setSpeaking(false);
-  await new Promise(resolve => setTimeout(resolve, 30));
+  t.mock.timers.tick(100);
   assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['thinking_trans@reverse', true]]);
 });
 
-test('off by default: release keeps the plain cross-fade hop', () => {
+test('off by default: release keeps the plain cross-fade hop', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { r, calls, prepared } = runtime({ enabled: false });
   enterThinking(r);
-  r.release();
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
   assert.deepEqual(prepared, []);
   assert.deepEqual(calls, [['thinking_trans', false], ['thinking_loop', false], ['idle', true]]);
 });
 
-test('registered transition frames for the pair take precedence', () => {
+test('registered transition frames for the pair take precedence', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { r, calls, prepared } = runtime({ transitions: ['thinking_loop->idle'] });
   enterThinking(r);
-  r.release();
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
   assert.deepEqual(prepared, []);
   assert.deepEqual(calls, [['thinking_trans', false], ['thinking_loop', false], ['idle', true]]);
+});
+
+for (const phase of ['speaking', 'post-speech hold']) {
+  test(`interrupt during ${phase} releases without playing a prepared reverse`, t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { r, calls } = runtime();
+    enterThinking(r);
+    assert.ok(calls.some(([kind]) => kind === 'prefetch'));
+    if (phase === 'post-speech hold') r.setSpeaking(false);
+    calls.length = 0;
+    // The Host omits presentation_handoff for an immediate release.
+    r.release({ source: 'character_presentation', released_presentation_tier: 'utterance' });
+    assert.deepEqual(calls, [['idle', true]]);
+    assert.equal(r.postSpeechHoldActive, false);
+    t.mock.timers.tick(100);
+    assert.deepEqual(calls, [['idle', true]]);
+  });
+}
+
+test('immediate release of a silent pose also honors the default Host handoff', () => {
+  for (const options of [{ presentation_handoff: 'immediate' }, { source: 'character_presentation' }]) {
+    const { r, calls } = runtime();
+    r.trigger('thinking_trans');
+    r.onCycleComplete('thinking_trans');
+    r.release(options);
+    assert.deepEqual(calls.at(-1), ['idle', true]);
+  }
+});
+
+test('a deferred next pose takes the body after the speech hold without an extra exit', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls } = runtime();
+  enterThinking(r);
+  calls.length = 0;
+  r.trigger('speaking_short', { presentation_handoff: 'after_speech' });
+  assert.equal(r.postSpeechHoldActive, true);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(100);
+  assert.deepEqual(calls, [['speaking_short', false]]);
 });
 
 test('cancel during entry uses the normal release and a late completion cannot restart the pose', () => {
@@ -144,25 +201,87 @@ test('a routed post-speech exit needs no reverse clip', t => {
   assert.deepEqual(calls.at(-1), ['serious_loop', true]);
 });
 
-test('a transition registered after prefetch still wins at release', () => {
+test('a transition registered after prefetch still wins at release', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const transitions = [];
   const { r, calls } = runtime({ transitions });
   enterThinking(r);
   assert.ok(calls.some(call => call[0] === 'prefetch'));
   transitions.push('thinking_loop->idle');
-  r.release();
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
   assert.deepEqual(calls.at(-1), ['idle', true]);
 });
 
-test('a pose reached through another transition is not reversed through the first entry', () => {
+test('a pose reached through another transition is not reversed through the first entry', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { r, calls } = runtime();
   enterThinking(r);
   r._playNode('thinking_to_serious');
   r.onCycleComplete('thinking_to_serious');
   assert.equal(r.currentNodeId, 'serious_loop');
   calls.length = 0;
-  r.release();
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
   assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['idle', true]]);
+});
+
+test('the automatic serious-to-thinking hop drops both the previous reverse and its prefetch', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls, prepared } = runtime();
+  r.trigger('speaking_trans');
+  r.setSpeaking(true);
+  r.onCycleComplete('speaking_trans');
+  assert.equal(r.currentNodeId, 'serious_loop');
+  assert.ok(prepared.includes('speaking_trans'));
+  prepared.length = 0;
+  r.onCycleComplete('serious_loop');
+  assert.equal(r.currentNodeId, 'serious_to_thinking');
+  r.onCycleComplete('serious_to_thinking');
+  assert.equal(r.currentNodeId, 'thinking_loop');
+  r.setSpeaking(false);
+  t.mock.timers.tick(100);
+  assert.deepEqual(calls.at(-1), ['idle', true]);
+  assert.deepEqual(prepared, []);
+});
+
+test('a manual jump to ordinary speech cannot inherit the previous entry', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls, prepared } = runtime();
+  r.graph.edges.push({ from: 'thinking_trans', to: 'speaking_short', prob: 0 });
+  enterThinking(r);
+  prepared.length = 0;
+  r.trigger('speaking_short');
+  assert.equal(r.currentNodeId, 'speaking_short');
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
+  assert.deepEqual(calls.at(-1), ['idle', true]);
+  assert.deepEqual(prepared, []);
+});
+
+test('sibling loops belonging to the same completed entry keep their reverse', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls } = runtime();
+  r.trigger('speaking_trans');
+  r.setSpeaking(true);
+  r.onCycleComplete('speaking_trans');
+  r.graph.edges.push({ from: 'speaking_trans', to: 'serious_loop_2', prob: 0.4 });
+  r._playNode('serious_loop_2');
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
+  assert.deepEqual(calls.at(-1), ['speaking_trans@reverse', true]);
+});
+
+test('a pose-to-pose clip triggered directly is not a standing entry', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls, prepared } = runtime();
+  r._playNode('thinking_to_serious');
+  r.setSpeaking(true);
+  r.onCycleComplete('thinking_to_serious');
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
+  assert.deepEqual(calls.at(-1), ['idle', true]);
+  assert.deepEqual(prepared, []);
 });
 
 test('poses entered without a transition clip release as before', () => {
@@ -173,10 +292,13 @@ test('poses entered without a transition clip release as before', () => {
   assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['idle', true]]);
 });
 
-test('speech during the reversal starts from standing and ends the reversal', () => {
+test('speech during the reversal starts from standing and ends the reversal', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { r, calls } = runtime();
   enterThinking(r);
-  r.release();
+  r.release({ presentation_handoff: 'after_speech' });
+  t.mock.timers.tick(100);
+  assert.equal(r.reversing?.label, 'thinking_trans@reverse');
   calls.length = 0;
   r.setSpeaking(true);
   assert.equal(r.reversing, null);

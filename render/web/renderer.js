@@ -1339,8 +1339,10 @@
     }
 
     release(options = {}) {
-      const afterSpeech = options && options.presentation_handoff === "after_speech";
-      if (afterSpeech) {
+      // PresentationClaimSet only serializes the non-default handoff.
+      const handoff = options?.presentation_handoff ??
+        (options?.source === "character_presentation" ? "immediate" : null);
+      if (handoff === "after_speech") {
         // The speech state machine owns its one-second closed-mouth hold and
         // emotion-specific exit.  A presentation claim ending must not erase
         // that release animation; it only cancels an obsolete deferred pose.
@@ -1353,6 +1355,9 @@
         // If playback ended before a speaking performance was entered, there
         // is no historical hold to preserve.  Release the stale claim now.
       }
+      // Only a normal, renderer-local pose release can still reverse here.
+      // Speech completion runs through the post-speech timer instead.
+      if (handoff || this.speechActive || this.postSpeechHoldActive) this.poseEntry = null;
       this._clearPostSpeechTimer();
       this.deferredPresentationIntent = null;
       this.pendingExpression = null;
@@ -1525,12 +1530,21 @@
     _entryForNode(nodeId) {
       if (this.cfg.reverseEntryOnRelease !== true || nodeId === this.rootNodeId) return null;
       const to = this._label(nodeId);
+      const edges = this.graph.edges || [];
       if (this._has("transitionHoldLabels", to)) {
-        const from = this._label(this.currentNodeId);
-        const fromPose = this._has("speakingReleaseLabels", from) || this._has("transitionHoldLabels", from);
-        return fromPose ? null : { nodeId, completed: false };
+        // A direct trigger can bypass the graph and name a pose-to-pose clip.
+        const outsidePose = id => {
+          const label = this._label(id);
+          return label && !this._has("speakingReleaseLabels", label) && !this._has("transitionHoldLabels", label);
+        };
+        if (!outsidePose(this.currentNodeId) || !edges.some(e => e.to === nodeId && outsidePose(e.from))) return null;
+        return { nodeId, completed: false };
       }
-      return this.poseEntry?.completed && this._has("speakingReleaseLabels", to) ? this.poseEntry : null;
+      const entry = this.poseEntry;
+      if (!entry?.completed || !this._has("speakingReleaseLabels", to)) return null;
+      // Only automatic successors of this entry belong to its pose. A manual
+      // shortcut is not evidence that its destination shares the same pose.
+      return edges.some(e => e.from === entry.nodeId && e.to === nodeId && Number(e.prob) > 0) ? entry : null;
     }
 
     // Use the same eligibility test for warming and playback. An authored

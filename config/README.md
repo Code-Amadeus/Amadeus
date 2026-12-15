@@ -361,10 +361,14 @@ surface after changing this setting.
 It defaults to off and is independent of `RENDER_POSE_FADE_MS`. An exit
 routed through a graph node or registered for the current pose pair takes
 priority. With the switch on, a completed entry such as `thinking_trans`
-can play backwards on the way back to standing. Cancelling a partial entry
-or moving between poses keeps the ordinary release behavior. New speech
-can interrupt the reversal. Reverse playback uses static frames even in
-video mode. Restart the backend and reopen the render surface to apply.
+can play backwards on the way back to standing. Only its direct automatic
+successors retain that entry. Cancelling a partial entry, moving to another
+pose or jumping to ordinary speech uses the usual release behavior. Normal
+speech completion keeps the closed-mouth hold and any routed exit. Immediate
+Host releases and interruptions skip reversal. A deferred pose takes over
+after the hold. New speech can interrupt a reversal already in progress.
+Reverse playback uses static frames even in video mode. Restart
+the backend and reopen the render surface to apply.
 
 Migration from an older `.env.example`: an existing
 `RENDER_TEXTURE_SAMPLING=false` remains an explicit override, even if it was
