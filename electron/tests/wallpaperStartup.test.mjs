@@ -68,7 +68,7 @@ for (const restorationSucceeds of [true, false]) {
       sourceBetween('function handleWindowsWallpaperHostExit(', '// window management.'),
       sourceBetween('function normalizeLocalPort(', 'function electronSliceUrl('),
       sourceBetween('function updateElectronSliceBounds(', 'function workOverlayUrl('),
-      sourceBetween("ipcMain.handle('electron-slice.open'", "ipcMain.handle('electron-slice.set-shape'"),
+      sourceBetween('function projectDotenvText(', "ipcMain.handle('electron-slice.set-shape'"),
       sourceBetween("screen.on('display-removed'", "app.on('activate'"),
     ].join('\n')), {
       app: { isPackaged: false },
@@ -88,13 +88,14 @@ for (const restorationSucceeds of [true, false]) {
       electronSliceDocumentLoaded: false,
       ensureWindowsWallpaperTray() {},
       enumerateWindowsWallpaperMonitors: async () => [{ ...secondary.bounds, deviceId, primary: false }],
+      fs: { readFileSync: () => '' },
       getPythonCommand: () => 'python',
       ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
       isMainRenderer: candidate => candidate === sender,
       mainWindow: { show() {} },
+      path: { join: (...parts) => parts.join('/') },
       process: { platform: 'win32', env: {} },
       PROJECT_ROOT: '',
-      projectDotenvText: () => '',
       recoverWindowsWallpaperHostExit,
       requestBackendAction: async path => {
         assert.equal(path, '/wallpaper/stop')
@@ -117,7 +118,10 @@ for (const restorationSucceeds of [true, false]) {
     const opening = handlers.get('electron-slice.open')({ sender }, {
       assetPort: 1234, bridgePort: 1235, graphicsProfile: 'standard', renderMaxFps: 60,
     })
-    const mount = await launched.promise
+    const mount = await Promise.race([
+      launched.promise,
+      opening.then(() => assert.fail('Wallpaper startup returned before launching the helper')),
+    ])
     assert.equal(mount.target, deviceId)
     displays = [primary]
     assert.equal(screen.emit('display-removed', {}, secondary), true)

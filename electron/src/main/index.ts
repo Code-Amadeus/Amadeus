@@ -2615,6 +2615,15 @@ ipcMain.handle('work-preview.set-bounds', (event, rawPreviewId: unknown, rawBoun
 function projectDotenvText(): string {
   try { return fs.readFileSync(path.join(PROJECT_ROOT, '.env'), 'utf8') } catch { return '' }
 }
+
+function restoreWindowsWallpaper(): Promise<boolean> {
+  return stopWallpaperForRenderer(windowsWallpaper, error => {
+    console.error('[windows-wallpaper] restoration failed:', error)
+    mainWindow?.show()
+    dialog.showErrorBox('Amadeus wallpaper recovery', `Wallpaper restoration failed. Recovery will resume on the next wallpaper start.\n${String(error)}`)
+  })
+}
+
 ipcMain.handle('electron-slice.open', async (event, bridge: unknown) => {
   if (!isMainRenderer(event.sender)) return false
   if (process.platform === 'win32') ensureWindowsWallpaperTray()
@@ -2649,8 +2658,9 @@ ipcMain.handle('electron-slice.open', async (event, bridge: unknown) => {
       // stale session display.
       wallpaperSessionDisplayId = sessionDisplayId
       await windowsWallpaper.start(`http://127.0.0.1:${descriptor.assetPort}/wallpaper/lively/index.html`, target)
+      return createElectronSliceWindow(bridge)
     } catch (error) {
-      await handleWindowsWallpaperHostExit(error)
+      await Promise.all([restoreWindowsWallpaper(), handleWindowsWallpaperHostExit(error)])
       console.error('[windows-wallpaper] start failed:', error)
       return false
     }
@@ -2667,11 +2677,7 @@ ipcMain.handle('electron-slice.close', async (event, backendStopError?: unknown)
   } else {
     closeElectronSliceWindow()
   }
-  const restored = await stopWallpaperForRenderer(windowsWallpaper, error => {
-    console.error('[windows-wallpaper] close cleanup failed:', error)
-    mainWindow?.show()
-    dialog.showErrorBox('Amadeus wallpaper recovery', `Wallpaper restoration failed. Recovery will resume on the next wallpaper start.\n${String(error)}`)
-  })
+  const restored = await restoreWindowsWallpaper()
   return backendStopped && restored
 })
 ipcMain.handle('electron-slice.set-shape', (event, boundsList: Electron.Rectangle[]) => {

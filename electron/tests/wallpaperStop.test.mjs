@@ -13,7 +13,9 @@ const call = ast.statements.find(statement => ts.isExpressionStatement(statement
   && ts.isCallExpression(statement.expression)
   && statement.expression.expression.getText(ast) === 'ipcMain.handle'
   && statement.expression.arguments[0]?.text === 'electron-slice.close').expression
-const compiled = ts.transpileModule(`const handler = ${call.arguments[1].getText(ast)}`, {
+const restore = ast.statements.find(statement => ts.isFunctionDeclaration(statement)
+  && statement.name?.text === 'restoreWindowsWallpaper')
+const compiled = ts.transpileModule(`${restore.getText(ast)}\nconst handler = ${call.arguments[1].getText(ast)}`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText
 
