@@ -119,3 +119,41 @@ test('a backend launch confirms only the exact setting revisions it started with
   assert.equal(snapshot.values.LLM_PROVIDER, 'gemini')
   assert.notEqual(snapshot.pendingRevisions.LLM_PROVIDER, launched.LLM_PROVIDER)
 })
+
+test('Ollama context accepts an optional positive integer and rejects invalid saves atomically', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'amadeus-ollama-settings-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const open = () => new exports.DesktopSettingsStore(path.join(root, 'settings.json'), path.join(root, '.env'))
+  const key = 'LOCAL_LLM_OLLAMA_CONTEXT'
+  const save = value => open().update({}, { values: { [key]: value } })
+
+  save(' 16384 ')
+  assert.equal(open().snapshot({}).values[key], '16384')
+  for (const invalid of ['1.5', '1e3', '0', '-1', '0x10', 'large']) {
+    assert.throws(() => save(invalid), /LOCAL_LLM_OLLAMA_CONTEXT/)
+    assert.equal(open().backendEnvironment({})[key], '16384')
+  }
+  save('1')
+  assert.equal(open().backendEnvironment({})[key], '1')
+  save('')
+  assert.equal(open().backendEnvironment({})[key], '')
+})
+
+test('clearing Ollama context overrides dotenv, while removing the override restores inheritance', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'amadeus-ollama-dotenv-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const key = 'LOCAL_LLM_OLLAMA_CONTEXT'
+  const dotenv = path.join(root, '.env')
+  fs.writeFileSync(dotenv, `${key}=16384\n`)
+  for (const [i, blank] of ['', '   '].entries()) {
+    const open = () => new exports.DesktopSettingsStore(path.join(root, `settings-${i}.json`), dotenv)
+    assert.equal(open().snapshot({}).sources[key], 'dotenv')
+    const cleared = open().update({}, { values: { [key]: blank } })
+    assert.ok(cleared.pendingKeys.includes(key))
+    assert.equal(open().snapshot({}).sources[key], 'user')
+    assert.equal(open().backendEnvironment({})[key], '')
+    open().update({}, { values: { [key]: null } })
+    assert.equal(open().snapshot({}).sources[key], 'dotenv')
+    assert.equal(open().backendEnvironment({})[key], undefined)
+  }
+})
