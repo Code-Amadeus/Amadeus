@@ -68,6 +68,18 @@ def openai_chat_url(value: str) -> str:
     return f"{base}/chat/completions"
 
 
+def ollama_context_size(value: str) -> int | None:
+    """Resolve the optional context only for Ollama readiness and requests."""
+    text = value.strip()
+    if not text:
+        return None
+    if text.isascii() and text.isdecimal():
+        size = int(text)
+        if size > 0:
+            return size
+    raise ValueError("LOCAL_LLM_OLLAMA_CONTEXT must be blank or a positive integer")
+
+
 def ollama_base_url(value: str) -> str:
     base = str(value or "").strip().rstrip("/")
     if base.endswith("/api/chat"):
@@ -165,6 +177,10 @@ def local_backend_status(settings: Any, *, project_root: Path) -> dict[str, Any]
                 "state": "not_configured",
                 "detail": "Ollama URL is not configured",
             }
+        try:
+            ollama_context_size(settings.LOCAL_LLM_OLLAMA_CONTEXT)
+        except ValueError as exc:
+            return {"configured": False, "available": False, "state": "not_configured", "detail": str(exc)}
         endpoint = f"{ollama_base_url(settings.LOCAL_LLM_OLLAMA_URL)}/api/tags"
     elif backend_type == "lmstudio":
         if not str(settings.LOCAL_LLM_LM_STUDIO_URL or "").strip():

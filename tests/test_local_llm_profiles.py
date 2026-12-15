@@ -24,6 +24,7 @@ def _settings(**overrides):
         "LOCAL_LLM_URL": "http://127.0.0.1:8080/v1",
         "LOCAL_LLM_LM_STUDIO_URL": "http://127.0.0.1:1234",
         "LOCAL_LLM_OLLAMA_URL": "http://127.0.0.1:11434",
+        "LOCAL_LLM_OLLAMA_CONTEXT": "",
         "LOCAL_LLM_CLI_PATH": "",
         "LOCAL_LLM_MODEL_PATH": "",
         "HYBRID_LOCAL_LLM_URL": "http://127.0.0.1:8080/v1",
@@ -206,3 +207,24 @@ def test_llama_server_command_uses_profile_endpoint_and_no_bat_paths(
     assert "--profile hybrid" in hybrid_bat
     assert "D:\\" not in local_bat + hybrid_bat
     assert "F:\\" not in local_bat + hybrid_bat
+
+
+def test_invalid_ollama_context_only_affects_ollama_readiness(monkeypatch, tmp_path):
+    probes = []
+
+    def probe(url, **kwargs):
+        probes.append(url)
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(httpx, "get", probe)
+    settings = _settings(LOCAL_LLM_TYPE="ollama", LOCAL_LLM_OLLAMA_CONTEXT="-1")
+    status = local_backend_status(settings, project_root=tmp_path)
+    assert status["state"] == "not_configured"
+    assert "LOCAL_LLM_OLLAMA_CONTEXT" in status["detail"]
+    assert not probes
+
+    settings.LOCAL_LLM_TYPE = "lmstudio"
+    assert local_backend_status(settings, project_root=tmp_path)["available"]
+    settings.LOCAL_LLM_TYPE = "ollama"
+    settings.LOCAL_LLM_OLLAMA_CONTEXT = ""
+    assert local_backend_status(settings, project_root=tmp_path)["available"]

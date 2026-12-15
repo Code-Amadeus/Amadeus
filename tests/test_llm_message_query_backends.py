@@ -1312,19 +1312,24 @@ def test_openai_reasoning_effort_follows_the_setting(effort, sent):
     assert ("reasoning_effort" in calls[0]) == (sent is not None)
 
 
+@pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("think, context, expected_think, expected_ctx", [
     ("model_default", "", None, None),
     ("off", "", False, None),
     ("on", "16384", True, 16384),
+    ("model_default", "   ", None, None),
+    ("off", " 1 ", False, 1),
 ])
-def test_ollama_request_carries_the_think_and_context_settings(think, context, expected_think, expected_ctx):
+def test_ollama_request_carries_the_think_and_context_settings(think, context, expected_think, expected_ctx, stream):
     from llm import client
 
     calls = []
 
     def post(_url, **kwargs):
         calls.append(kwargs)
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"message": {"content": "ok"}})
+        data = {"message": {"content": "ok"}, "done": True}
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: data,
+                               iter_lines=lambda: [json.dumps(data)], close=lambda: None)
 
     with (
         patch.object(client, "LLM_PROVIDER", "local"),
@@ -1333,8 +1338,53 @@ def test_ollama_request_carries_the_think_and_context_settings(think, context, e
         patch.object(client, "LOCAL_LLM_OLLAMA_CONTEXT", context),
         patch.object(client.requests, "post", side_effect=post),
     ):
-        assert client.remote_llm_messages_query(MESSAGES, json_output=False) == "ok"
+        deltas = []
+        assert client.remote_llm_messages_query(
+            MESSAGES, json_output=False, on_text=deltas.append if stream else None,
+        ) == "ok"
+    assert deltas == (["ok"] if stream else [])
     payload = calls[0]["json"]
+    assert payload["stream"] is stream
     assert payload.get("think") == expected_think
     assert ("think" in payload) == (expected_think is not None)
     assert payload["options"].get("num_ctx") == expected_ctx
+    assert ("num_ctx" in payload["options"]) == (expected_ctx is not None)
+
+
+@pytest.mark.parametrize("context", ["1.5", "1e3", "0", "-1", "1_000", "abc"])
+def test_invalid_ollama_context_is_rejected_before_dispatch(context):
+    from llm import client
+
+    with (
+        patch.object(client, "LLM_PROVIDER", "local"),
+        patch.object(client, "LOCAL_LLM_TYPE", "ollama"),
+        patch.object(client, "LOCAL_LLM_OLLAMA_CONTEXT", context),
+        patch.object(client.requests, "post") as post,
+    ):
+        with pytest.raises(ValueError, match="LOCAL_LLM_OLLAMA_CONTEXT"):
+            client.remote_llm_messages_query(MESSAGES)
+        post.assert_not_called()
+
+
+def test_openai_planner_shares_effort_but_sealed_role_keeps_its_profile(monkeypatch):
+    from llm import client
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))])
+
+    monkeypatch.setattr(client, "LLM_PROVIDER", "openai")
+    monkeypatch.setattr(client, "OPENAI_REASONING_EFFORT", "high")
+    monkeypatch.setattr(client, "LOCAL_LLM_OLLAMA_CONTEXT", "invalid")
+    monkeypatch.setattr(client, "llm_client", SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    profile = {
+        "model": "role", "stream": False, "response_format": {"type": "json_object"},
+        "max_completion_tokens": 64, "reasoning_effort": "minimal", "prompt_cache_options": {},
+    }
+    client.remote_llm_messages_query(MESSAGES, model="planner", json_output=True)
+    client.remote_llm_messages_query(MESSAGES, model="role", json_output=True, role_request_profile=profile)
+    assert [(c["model"], c["reasoning_effort"]) for c in calls] == [("planner", "high"), ("role", "minimal")]
+    assert all(c["response_format"] == {"type": "json_object"} for c in calls)

@@ -48,8 +48,8 @@
         "zh-CN": "推理强度"
       },
       "description": {
-        "en-US": "Sent as reasoning_effort on Main Chat requests. Choose omit for compatible endpoints that reject the parameter, such as xAI Grok 4.",
-        "zh-CN": "作为 reasoning_effort 随主对话请求发送。若兼容端点不接受该参数（如 xAI Grok 4），请选择 omit。"
+        "en-US": "Sets reasoning_effort for OpenAI chat, planning and control requests that share this client. Explicit role profiles keep their own settings. Choose omit if your endpoint rejects this parameter.",
+        "zh-CN": "影响共用 OpenAI 客户端的主对话、任务规划和控制请求。独立角色配置保留各自的推理设置。若端点不支持 reasoning_effort，请选择 omit。"
       },
       "default": "low",
       "options": [

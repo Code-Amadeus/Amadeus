@@ -1292,8 +1292,8 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "Ollama 上下文长度"
         },
         "description": {
-          "en-US": "Sent as options.num_ctx. Empty uses Ollama's default, which can be smaller than a long conversation.",
-          "zh-CN": "作为 options.num_ctx 发送。留空则使用 Ollama 默认值，可能小于长对话所需。"
+          "en-US": "Enter a positive integer for options.num_ctx or leave blank to use Ollama's default.",
+          "zh-CN": "填入正整数作为 options.num_ctx 发送，留空则使用 Ollama 的默认上下文长度。"
         },
         "default": "",
         "control": "number",
@@ -1360,8 +1360,8 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "推理强度"
         },
         "description": {
-          "en-US": "Sent as reasoning_effort on Main Chat requests. Choose omit for compatible endpoints that reject the parameter, such as xAI Grok 4.",
-          "zh-CN": "作为 reasoning_effort 随主对话请求发送。若兼容端点不接受该参数（如 xAI Grok 4），请选择 omit。"
+          "en-US": "Sets reasoning_effort for OpenAI chat, planning and control requests that share this client. Explicit role profiles keep their own settings. Choose omit if your endpoint rejects this parameter.",
+          "zh-CN": "影响共用 OpenAI 客户端的主对话、任务规划和控制请求。独立角色配置保留各自的推理设置。若端点不支持 reasoning_effort，请选择 omit。"
         },
         "default": "low",
         "options": [

@@ -477,6 +477,15 @@ pure-local compatibility profiles with type-specific fields. The `hybrid*`
 providers use the dedicated OpenAI-compatible `HYBRID_LOCAL_LLM_URL` and
 `HYBRID_LOCAL_LLM_MODEL`; they never branch on `LOCAL_LLM_TYPE`.
 
+The shared OpenAI chat client uses `OPENAI_REASONING_EFFORT` (default `low`)
+for chat, planning and structured control, including a planner model override.
+Choose `omit` to leave the parameter out. Explicit role request profiles keep
+their own options. For Ollama, `LOCAL_LLM_OLLAMA_THINK=model_default` omits
+`think`, while `on` and `off` send a boolean. Leave `LOCAL_LLM_OLLAMA_CONTEXT`
+blank to omit `options.num_ctx` or set it to a positive decimal integer.
+Ollama validates the context on readiness checks and before either streaming
+or non-streaming requests. Other providers ignore this setting.
+
 Direct `os.environ` reads are still valid at genuine process boundaries (for
 example an isolated legacy provider helper), but they should not duplicate an
 already parsed startup setting. A direct write is reserved for child-process
