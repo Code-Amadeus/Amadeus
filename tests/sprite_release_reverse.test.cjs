@@ -20,11 +20,16 @@ function runtimeClass() {
 // idle -> thinking_trans -> thinking_loop -> thinking_to_serious -> serious_loop; idle -> speaking_short
 function runtime({ enabled = true, transitions = [] } = {}) {
   const calls = [];
+  const prepared = [];
   const sprite = {
     clearHold() {}, holdClosedFrame() {}, holdFrame() {}, setSpeaking() {},
     setEmotion(label, options) { calls.push([label, !!(options && options.release)]); },
-    prefetchLabels(labels, _priority, options) { if (options.reason === 'release-reverse') calls.push(['prefetch', ...labels]); },
-    reversedClipLabel: label => label + '@reverse',
+    prefetchLabels(labels) {
+      for (const label of labels) {
+        if (label.endsWith('@reverse')) calls.push(['prefetch', label]);
+      }
+    },
+    reversedClipLabel(label) { prepared.push(label); return label + '@reverse'; },
     hasTransitionFrames: (from, to) => transitions.includes(from + '->' + to),
   };
   const Runtime = runtimeClass();
@@ -47,12 +52,14 @@ function runtime({ enabled = true, transitions = [] } = {}) {
     defaultSpeakingTriggerLabel: 'speaking_short',
     postSpeechHoldSec: 0.01,
   };
-  return { r, calls };
+  return { r, calls, prepared };
 }
 
 function enterThinking(r) {
-  r._playNode('thinking_trans');
-  r._playNode('thinking_loop');
+  r.trigger('thinking_trans');
+  r.setSpeaking(true);
+  r.onCycleComplete('thinking_trans');
+  assert.equal(r.currentNodeId, 'thinking_loop');
 }
 
 test('release from a pose plays its entry clip backwards, then fades to standing', () => {
@@ -79,26 +86,80 @@ test('the post-speech release reverses too', async () => {
 });
 
 test('off by default: release keeps the plain cross-fade hop', () => {
-  const { r, calls } = runtime({ enabled: false });
+  const { r, calls, prepared } = runtime({ enabled: false });
   enterThinking(r);
-  calls.length = 0;
   r.release();
-  assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['idle', true]]);
+  assert.deepEqual(prepared, []);
+  assert.deepEqual(calls, [['thinking_trans', false], ['thinking_loop', false], ['idle', true]]);
 });
 
 test('registered transition frames for the pair take precedence', () => {
-  const { r, calls } = runtime({ transitions: ['thinking_loop->idle'] });
+  const { r, calls, prepared } = runtime({ transitions: ['thinking_loop->idle'] });
   enterThinking(r);
-  calls.length = 0;
   r.release();
-  assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['idle', true]]);
+  assert.deepEqual(prepared, []);
+  assert.deepEqual(calls, [['thinking_trans', false], ['thinking_loop', false], ['idle', true]]);
+});
+
+test('cancel during entry uses the normal release and a late completion cannot restart the pose', () => {
+  const { r, calls, prepared } = runtime();
+  r.trigger('thinking_trans');
+  r.release();
+  assert.deepEqual(calls, [['thinking_trans', false], ['idle', true]]);
+  assert.deepEqual(prepared, []);
+  r.setSpeaking(true);
+  r.onCycleComplete('thinking_trans');
+  assert.equal(r.currentNodeId, 'speaking_short');
+});
+
+test('speech ending before the entry finishes never reverses the unfinished clip', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls, prepared } = runtime();
+  r.trigger('thinking_trans');
+  r.setSpeaking(true);
+  r.setSpeaking(false);
+  t.mock.timers.tick(100);
+  assert.deepEqual(prepared, []);
+  assert.deepEqual(calls, [['thinking_trans', false], ['idle', true]]);
+});
+
+test('a completed entry held without speech can still reverse', () => {
+  const { r, calls } = runtime();
+  r.trigger('thinking_trans');
+  r.onCycleComplete('thinking_trans');
+  r.release();
+  assert.deepEqual(calls.at(-1), ['thinking_trans@reverse', true]);
+});
+
+test('a routed post-speech exit needs no reverse clip', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { r, calls, prepared } = runtime();
+  r.cfg.nonEmotionSpeakingLabels = [];
+  r.cfg.emotionIntentByLabel = { thinking_loop: 'thinking' };
+  r.cfg.postSpeechEmotionLabelByIntent = { thinking: 'serious_loop' };
+  enterThinking(r);
+  r.setSpeaking(false);
+  t.mock.timers.tick(100);
+  assert.deepEqual(prepared, []);
+  assert.deepEqual(calls.at(-1), ['serious_loop', true]);
+});
+
+test('a transition registered after prefetch still wins at release', () => {
+  const transitions = [];
+  const { r, calls } = runtime({ transitions });
+  enterThinking(r);
+  assert.ok(calls.some(call => call[0] === 'prefetch'));
+  transitions.push('thinking_loop->idle');
+  r.release();
+  assert.deepEqual(calls.at(-1), ['idle', true]);
 });
 
 test('a pose reached through another transition is not reversed through the first entry', () => {
   const { r, calls } = runtime();
   enterThinking(r);
   r._playNode('thinking_to_serious');
-  r._playNode('serious_loop');
+  r.onCycleComplete('thinking_to_serious');
+  assert.equal(r.currentNodeId, 'serious_loop');
   calls.length = 0;
   r.release();
   assert.deepEqual(calls.filter(call => call[0] !== 'prefetch'), [['idle', true]]);

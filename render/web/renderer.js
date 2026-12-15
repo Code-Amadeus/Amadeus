@@ -1237,8 +1237,8 @@
       this.postSpeechTimer = null;
       this.postSpeechHoldActive = false;
       this.deferredPresentationIntent = null;
-      // Entry clip of the current pose, and the reversed entry being played on release.
-      this.entryNodeId = null;
+      // Only a completed entry can be played backwards from its last frame.
+      this.poseEntry = null;
       this.reversing = null;
       this.labelToIds = {};
       this.nodesById = {};
@@ -1467,9 +1467,11 @@
         return;
       }
       if (label !== this._label(this.currentNodeId)) return;
+      if (this.poseEntry?.nodeId === this.currentNodeId) this.poseEntry.completed = true;
       if (!this.speechActive && this._has("transitionHoldLabels", label)) {
         this.transitionHoldActive = true;
         this.sprite.holdFrame(-1);
+        if (this.poseEntry) this._prefetchNodeNeighborhood(this.currentNodeId);
         return;
       }
       this._advanceNow();
@@ -1504,7 +1506,8 @@
     _playNode(nodeId, options) {
       if (!nodeId || !this.nodesById[nodeId]) return;
       this.reversing = null;
-      this._trackEntry(this.currentNodeId, nodeId);
+      // A routed exit ends the old pose even if its target is another performance node.
+      this.poseEntry = options?.release ? null : this._entryForNode(nodeId);
       this.currentNodeId = nodeId;
       this.transitionHoldActive = false;
       this.sprite.clearHold();
@@ -1519,24 +1522,23 @@
     // The entry clip that brought her from standing into the current pose: a
     // transition clip entered from a non-performance node. Another transition
     // (for example thinking -> serious) or a return to standing forgets it.
-    _trackEntry(fromNodeId, toNodeId) {
-      const from = this._label(fromNodeId), to = this._label(toNodeId);
-      let entry = this.entryNodeId;
+    _entryForNode(nodeId) {
+      if (this.cfg.reverseEntryOnRelease !== true || nodeId === this.rootNodeId) return null;
+      const to = this._label(nodeId);
       if (this._has("transitionHoldLabels", to)) {
+        const from = this._label(this.currentNodeId);
         const fromPose = this._has("speakingReleaseLabels", from) || this._has("transitionHoldLabels", from);
-        entry = fromPose ? null : toNodeId;
-      } else if (!this._has("speakingReleaseLabels", to)) {
-        entry = null;
+        return fromPose ? null : { nodeId, completed: false };
       }
-      if (entry === this.entryNodeId) return;
-      this.entryNodeId = entry;
-      // Warm the reversed entry while she holds the pose, so the release starts at once.
-      const reversed = entry && this._reverseEnabled() ? this.sprite.reversedClipLabel(this._label(entry)) : null;
-      this._prefetchLabels(reversed ? [reversed] : [], "interactive", { reason: "release-reverse", headMs: 1000 });
+      return this.poseEntry?.completed && this._has("speakingReleaseLabels", to) ? this.poseEntry : null;
     }
 
-    _reverseEnabled() {
-      return this.cfg.reverseEntryOnRelease === true && typeof this.sprite.reversedClipLabel === "function";
+    // Use the same eligibility test for warming and playback. An authored
+    // transition may have arrived since we planned the next clip.
+    _reverseForRelease(nodeId) {
+      if (!this.poseEntry?.completed || nodeId !== this.rootNodeId) return null;
+      if (this.sprite.hasTransitionFrames?.(this._label(this.currentNodeId), this._label(nodeId))) return null;
+      return this.sprite.reversedClipLabel?.(this._label(this.poseEntry.nodeId));
     }
 
     // Release hop. Returning to the root from a pose that was entered through a
@@ -1544,15 +1546,12 @@
     // transition frames are registered for the pair); the remaining hop then
     // uses the ordinary release cross-fade.
     _releaseTo(nodeId) {
-      const entry = nodeId === this.rootNodeId && this._reverseEnabled() ? this.entryNodeId : null;
-      const currentLabel = this._label(this.currentNodeId), targetLabel = this._label(nodeId);
-      const label = entry && !this.sprite.hasTransitionFrames?.(currentLabel, targetLabel)
-        ? this.sprite.reversedClipLabel(this._label(entry)) : null;
+      const label = this._reverseForRelease(nodeId);
       if (!label) {
         this._playNode(nodeId, { release: true });
         return;
       }
-      this._trackEntry(this.currentNodeId, nodeId);
+      this.poseEntry = null;
       // She is logically back at the root: speech during the reversal starts
       // from standing, and any played node ends the reversal.
       this.currentNodeId = nodeId;
@@ -1614,8 +1613,11 @@
       // not evict the return pose. This lookup consumes no random decision.
       const label = this._label(nodeId);
       if (this._has("speakingReleaseLabels", label)) {
-        const release = this._label(this._postSpeechReleaseNode(label));
+        const releaseNodeId = this._postSpeechReleaseNode(label);
+        const release = this._label(releaseNodeId);
         if (release) next.add(release);
+        const reverse = this._reverseForRelease(releaseNodeId);
+        if (reverse) next.add(reverse);
       }
       // Reserve every possible first hop before spending the budget on one
       // branch's longer tail. The current window prepares the body on entry;

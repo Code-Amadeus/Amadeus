@@ -552,8 +552,8 @@ export const catalogGroups: CatalogGroup[] = [
         },
         "default": false,
         "description": {
-          "en-US": "Experimental. When a pose returns to standing, play the clip she entered it through backwards, then fade the rest. Transition frames registered for that pair of poses play instead. Plays from static frames. Restart the backend and reopen the render surface to apply.",
-          "zh-CN": "实验功能。姿势回到站立时，先倒放进入该姿势的片段，再淡化剩余部分。已为这对姿势登记的过渡帧优先播放。使用静态帧播放。重启后端并重新打开渲染画面后生效。"
+          "en-US": "Experimental. Reverse a completed entry only when the return to standing lacks a dedicated transition. Uses static frames. The fade setting is independent. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "实验功能。仅在缺少专用退场动画、入场片段已播完时，用静态帧倒放回到站姿。淡化时长独立生效。重启后端并重新打开渲染画面后生效。"
         }
       }
     },

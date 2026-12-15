@@ -357,13 +357,14 @@ precedence at any setting. To play an authored clip added as a graph node,
 route the release through that node. Restart the backend and reopen the render
 surface after changing this setting.
 
-`RENDER_POSE_RELEASE_REVERSE` (experimental, off by default) plays the clip a
-pose was entered through backwards when that pose returns to standing, for
-example `thinking_trans` reversed after `thinking_speaking1`. The remaining
-difference to the standing pose uses the fade above. Registered transition
-frames for the pair still take precedence, and a pose reached through a second
-transition is not reversed. The reversed clip plays from static frames even when
-the video frame source is active, because the decoder only runs forward.
+`RENDER_POSE_RELEASE_REVERSE` is a temporary fallback for missing exits.
+It defaults to off and is independent of `RENDER_POSE_FADE_MS`. An exit
+routed through a graph node or registered for the current pose pair takes
+priority. With the switch on, a completed entry such as `thinking_trans`
+can play backwards on the way back to standing. Cancelling a partial entry
+or moving between poses keeps the ordinary release behavior. New speech
+can interrupt the reversal. Reverse playback uses static frames even in
+video mode. Restart the backend and reopen the render surface to apply.
 
 Migration from an older `.env.example`: an existing
 `RENDER_TEXTURE_SAMPLING=false` remains an explicit override, even if it was
