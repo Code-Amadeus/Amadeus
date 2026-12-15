@@ -75,7 +75,7 @@ async def test_real_lookup_closed_loop_cross_session_and_source_lifecycle(host, 
             "memory_id":saved["memory_id"], "expected_version":1, "operation_id":"correct", "item_id":"correct-item",
             "text":"今はコーヒーが好きです。", "mode":"change"})
         assert "抹茶が好きだと" not in json.dumps(project_role_history(_shared_role_history("B", "later")), ensure_ascii=False)
-        await host.service.close()
+        await host.service.wait_closed()
         restarted = HostMemoryService(host.config, project_for_session=lambda _sid:host.project["id"])
         host.service = restarted
         restarted.start()
@@ -253,7 +253,7 @@ async def test_known_history_dependency_propagates_and_survives_forget_restart(h
         assert host.service.history_is_derived(_shared_role_history("A", "next"))
         await forget(host, saved["memory_id"])
         assert "OLD_VALUE" not in json.dumps(project_role_history(_shared_role_history("A", "next")))
-        await host.service.close()
+        await host.service.wait_closed()
         restarted = HostMemoryService(host.config, project_for_session=lambda _sid:host.project["id"])
         host.service = restarted
         restarted.start()
@@ -273,7 +273,7 @@ async def test_core_down_does_not_turn_known_history_into_unprotected_output(hos
     loop, _ = lookup_loop(host, initial)
     await loop.submit("find", input_id="one", turn_id="one")
     await loop.close()
-    await host.service.close()
+    await host.service.wait_closed()
     restarted = HostMemoryService(replace(host.config, enabled=enabled),
         api=Mock(MemoryStore=Mock(side_effect=OSError("core down"))),
         project_for_session=lambda _sid:host.project["id"])

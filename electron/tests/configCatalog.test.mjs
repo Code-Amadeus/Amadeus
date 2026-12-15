@@ -79,6 +79,59 @@ test('committed Electron catalog and env examples match the canonical JSON', () 
   assert.deepEqual(catalog.catalogGroups, declarations)
 })
 
+test('generator inserts a new group env block beside its nearest sibling from the same catalog directory', t => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'amadeus-env-order-'))
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
+  const write = (relative, content) => {
+    fs.mkdirSync(path.dirname(path.join(fixture, relative)), { recursive: true })
+    fs.writeFileSync(path.join(fixture, relative), content)
+  }
+  const group = (id, title, key, value) => JSON.stringify({
+    id, title: { 'en-US': title, 'zh-CN': `${title}组` }, description: { 'en-US': `${title} settings`, 'zh-CN': `${title}设置` },
+    desktop: false, apply: 'backend_restart',
+    config: { [key]: { type: 'string', title: { 'en-US': `${title} value`, 'zh-CN': `${title}值` }, default: value } },
+  })
+  const block = (id, title, key, value) => [`# BEGIN GENERATED CONFIG: ${id}`, `# ${title}`, `# ${key}=${value}`, `# END GENERATED CONFIG: ${id}`, '']
+  const script = path.join(fixture, 'electron/scripts/generate-config-catalog.mjs')
+  write('electron/scripts/generate-config-catalog.mjs', fs.readFileSync(new URL('../scripts/generate-config-catalog.mjs', import.meta.url)))
+  // Existing blocks: alpha and charlie (a/), delta (d/), gamma (c/), arranged by hand rather than in catalog order.
+  write('config/catalog/a/alpha.json', group('alpha', 'Alpha', 'ALPHA_VALUE', 'a'))
+  write('config/catalog/a/charlie.json', group('charlie', 'Charlie', 'CHARLIE_VALUE', 'c'))
+  write('config/catalog/c/gamma.json', group('gamma', 'Gamma', 'GAMMA_VALUE', 'g'))
+  write('config/catalog/d/delta.json', group('delta', 'Delta', 'DELTA_VALUE', 'd'))
+  // New: beta and bravo chain after alpha, not before charlie; able sorts first in c/, so it goes before gamma rather than
+  // after the previous directory's last group; echo has no sibling with a block, so it is appended.
+  write('config/catalog/a/beta.json', group('beta', 'Beta', 'BETA_VALUE', 'b'))
+  write('config/catalog/a/bravo.json', group('bravo', 'Bravo', 'BRAVO_VALUE', 'v'))
+  write('config/catalog/c/able.json', group('able', 'Able', 'ABLE_VALUE', 'e'))
+  write('config/catalog/e/echo.json', group('echo', 'Echo', 'ECHO_VALUE', 'o'))
+  write('server/extensions/profile.json', '[]')
+  write('config/settings.py', '# BEGIN GENERATED CATALOG BINDINGS\n# END GENERATED CATALOG BINDINGS\n')
+  write('.env.example', [
+    '# Hand-written header', 'LOCAL_ONLY=1', '',
+    ...block('alpha', 'Alpha', 'ALPHA_VALUE', 'a'),
+    ...block('delta', 'Delta', 'DELTA_VALUE', 'd'),
+    ...block('gamma', 'Gamma', 'GAMMA_VALUE', 'g'),
+    ...block('charlie', 'Charlie', 'CHARLIE_VALUE', 'c'),
+    '# Hand-written trailer', '',
+  ].join('\n'))
+
+  execFileSync(process.execPath, [script], { stdio: 'pipe' })
+  assert.equal(fs.readFileSync(path.join(fixture, '.env.example'), 'utf8'), [
+    '# Hand-written header', 'LOCAL_ONLY=1', '',
+    ...block('alpha', 'Alpha', 'ALPHA_VALUE', 'a'),
+    ...block('beta', 'Beta', 'BETA_VALUE', 'b'),
+    ...block('bravo', 'Bravo', 'BRAVO_VALUE', 'v'),
+    ...block('delta', 'Delta', 'DELTA_VALUE', 'd'),
+    ...block('able', 'Able', 'ABLE_VALUE', 'e'),
+    ...block('gamma', 'Gamma', 'GAMMA_VALUE', 'g'),
+    ...block('charlie', 'Charlie', 'CHARLIE_VALUE', 'c'),
+    '# Hand-written trailer', '',
+    ...block('echo', 'Echo', 'ECHO_VALUE', 'o'),
+  ].join('\n'))
+  execFileSync(process.execPath, [script, '--check'], { stdio: 'pipe' })
+})
+
 test('offline fields, translations and desktop persistence consume every declared Fish field', t => {
   const settings = store(t)
   const offline = catalog.catalogConfiguration(definition.id)

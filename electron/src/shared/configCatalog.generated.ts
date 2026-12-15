@@ -544,6 +544,21 @@ export const catalogGroups: CatalogGroup[] = [
         },
         "example_active": true,
         "default": 1.5
+      },
+      "RENDER_POSE_FADE_MS": {
+        "type": "integer",
+        "title": {
+          "en-US": "Pose-release cross-fade",
+          "zh-CN": "姿势释放淡入淡出"
+        },
+        "min": 0,
+        "max": 2000,
+        "step": 50,
+        "description": {
+          "en-US": "0–2000 ms. Fades out the previous pose on release. Transition frames registered for that pair of poses play first. Set to 0 to disable the fade. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "姿势退场时淡出上一画面，范围 0–2000 毫秒。已为这对起止姿势登记的过渡帧优先播放。设为 0 可关闭淡化。重启后端并重新打开渲染画面后生效。"
+        },
+        "default": 200
       }
     },
     "apply": "backend_restart"
@@ -670,6 +685,73 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "随动画播放建立本地缓存，磁盘空间目标为 4 GiB。在支持的壁纸渲染设备上减少重复转码，重启后端后生效。"
         },
         "default": true
+      }
+    },
+    "apply": "backend_restart"
+  },
+  {
+    "id": "anthropic",
+    "title": {
+      "en-US": "Anthropic (Claude)",
+      "zh-CN": "Anthropic (Claude)"
+    },
+    "description": {
+      "en-US": "Native Anthropic Messages API for Main Chat. Supports Claude 4.7-generation and later models. The API key is shared with the ACP Claude preset.",
+      "zh-CN": "主聊天使用的原生 Anthropic Messages API。支持 Claude 4.7 代及之后的模型。API 密钥与 ACP Claude 预设共用。"
+    },
+    "desktop": true,
+    "config": {
+      "ANTHROPIC_API_KEY": {
+        "type": "string",
+        "title": {
+          "en-US": "API key",
+          "zh-CN": "API 密钥"
+        },
+        "secret": true,
+        "example_active": false
+      },
+      "ANTHROPIC_BASE_URL": {
+        "type": "url",
+        "title": {
+          "en-US": "Base URL",
+          "zh-CN": "基础 URL"
+        },
+        "description": {
+          "en-US": "Leave empty for the official Anthropic endpoint.",
+          "zh-CN": "留空则使用 Anthropic 官方端点。"
+        },
+        "default": "",
+        "schemes": [
+          "http",
+          "https"
+        ],
+        "allow_empty": true,
+        "example_active": false
+      },
+      "ANTHROPIC_MODEL_NAME": {
+        "type": "string",
+        "title": {
+          "en-US": "Model",
+          "zh-CN": "模型"
+        },
+        "default": "claude-sonnet-5-5",
+        "example_active": true
+      },
+      "ANTHROPIC_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Effort",
+          "zh-CN": "推理强度"
+        },
+        "default": "low",
+        "options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "example_active": true
       }
     },
     "apply": "backend_restart"
@@ -824,6 +906,10 @@ export const catalogGroups: CatalogGroup[] = [
         "title": {
           "en-US": "Role reply temperature",
           "zh-CN": "角色回复温度"
+        },
+        "description": {
+          "en-US": "Has no effect on the OpenAI and Anthropic providers, which send no sampling parameters.",
+          "zh-CN": "对 OpenAI 和 Anthropic provider 无效，它们不发送采样参数。"
         },
         "default": 0.7,
         "min": 0,
@@ -1278,6 +1364,13 @@ export const catalogGroups: CatalogGroup[] = [
             }
           },
           {
+            "value": "anthropic",
+            "label": {
+              "en-US": "Anthropic (Claude)",
+              "zh-CN": "Anthropic (Claude)"
+            }
+          },
+          {
             "value": "gemini",
             "label": {
               "en-US": "Gemini",
@@ -1323,33 +1416,6 @@ export const catalogGroups: CatalogGroup[] = [
         "example_active": true
       }
     }
-  },
-  {
-    "id": "acp_credentials",
-    "title": {
-      "en-US": "ACP credentials",
-      "zh-CN": "ACP 凭据"
-    },
-    "description": {
-      "en-US": "Credentials for explicitly configured ACP agents.",
-      "zh-CN": "供已明确配置的 ACP 代理使用的凭据。"
-    },
-    "desktop": true,
-    "config": {
-      "ANTHROPIC_API_KEY": {
-        "type": "string",
-        "title": {
-          "en-US": "Anthropic API key",
-          "zh-CN": "Anthropic API 密钥"
-        },
-        "secret": true,
-        "scope": "session",
-        "example_active": false
-      }
-    },
-    "section": "providers",
-    "order": 12,
-    "apply": "backend_restart"
   },
   {
     "id": "codex",

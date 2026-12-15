@@ -50,3 +50,25 @@ async def test_each_complete_example_passes_the_unchanged_user_parser(example):
     else:
         assert value["action"] == action
     assert loop.children == {} and loop.receipts == {}
+
+
+async def test_main_chat_json_requests_state_the_reply_shape_in_the_prompt():
+    # JSON-only providers (Anthropic) get no response_format: the prompt itself
+    # must state the reply shape whenever the Main Chat query asks for JSON.
+    calls = []
+
+    async def query(messages, *, json_output=None, **_kwargs):
+        calls.append((messages, json_output))
+        return '{"action":null,"say":"ok"}'
+
+    loop = CooperativeProviderLoop(SimpleNamespace(get_manifest=lambda _:None), query,
+        Mock(side_effect=AssertionError("no execution")), provider="fake", context_requirements={})
+    value = await loop._decide({"source":"user", "text":"hello"})
+    assert value == {"say":"ok", "action":None}
+    (messages, json_output), = calls
+    # The Main Chat query port resolves an unset json_output to True for user turns.
+    assert json_output is None and json.loads(messages[-1]["content"])["source_kind"] == "user"
+    system = messages[0]["content"]
+    position = system.find('{"action"')
+    shape, _ = json.JSONDecoder().raw_decode(system[position:])
+    assert list(shape) == ["action", "say"] and isinstance(shape["say"], str)

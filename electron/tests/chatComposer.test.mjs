@@ -5,7 +5,7 @@ import ts from 'typescript'
 import { loadTypeScript } from './helpers/loadTypeScript.mjs'
 
 const profiles = loadTypeScript(new URL('../src/renderer/components/chatModelCapabilities.ts', import.meta.url))
-const catalog = ['deepseek', 'openai', 'gemini', 'bedrock', 'local', 'hybrid', 'hybrid2', 'hybrid3']
+const catalog = ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock', 'local', 'hybrid', 'hybrid2', 'hybrid3']
 const configured = ids => ids.map(id => ({ id, configured: true }))
 
 test('the model menu lists configured profiles by raw ID and always keeps the current one', () => {
@@ -21,9 +21,15 @@ test('the model menu lists configured profiles by raw ID and always keeps the cu
 
 test('every main-chat profile maps to the connection groups it needs', () => {
   assert.deepEqual(catalog.map(profile => profiles.chatProfileConnections(profile)), [
-    ['deepseek'], ['openai'], ['gemini'], ['bedrock'], ['local'],
+    ['deepseek'], ['openai'], ['gemini'], ['anthropic'], ['bedrock'], ['local'],
     ['hybrid_local', 'bedrock'], ['hybrid_local', 'deepseek'], ['hybrid_local', 'openai'],
   ])
+})
+
+test('the Anthropic profile is offered once its key is configured and never accepts images', () => {
+  assert.deepEqual(profiles.configuredChatProfiles(catalog, configured(['anthropic']), 'deepseek'), ['deepseek', 'anthropic'])
+  assert.equal(profiles.chatProviderSupportsImages('anthropic'), false)
+  assert.equal(profiles.chatProviderSupportsImages('openai'), true)
 })
 
 // Layout contracts of the production ChatPage JSX.

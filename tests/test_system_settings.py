@@ -80,6 +80,7 @@ def test_settings_connection_descriptors_never_return_secret_values() -> None:
     assert {field["key"] for field in secret_fields} >= {
         "DEEPSEEK_API_KEY",
         "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
         "OPENCLAW_GATEWAY_TOKEN",
         "ASR_API_KEY",
         "TTS_API_KEY",
@@ -120,6 +121,29 @@ def test_deepseek_main_model_is_an_independent_editable_startup_field() -> None:
     assert model["key"] == "DEEPSEEK_MODEL_NAME"
     assert model["value"] == settings.DEEPSEEK_MODEL_NAME
     assert model["editable"] is True
+
+
+@pytest.mark.parametrize("key,provider,configured,active", [
+    ("", "deepseek", False, False),
+    ("sk-ant-test-secret", "deepseek", True, False),
+    ("", "anthropic", False, True),
+    ("sk-ant-test-secret", "anthropic", True, True),
+])
+def test_anthropic_connection_reports_configured_and_active_without_the_key(
+    key, provider, configured, active,
+) -> None:
+    from config import settings
+
+    with patch.object(settings, "ANTHROPIC_API_KEY", key):
+        groups = {group["id"]: group for group in _model_connections(settings, provider)}
+
+    anthropic = groups["anthropic"]
+    assert anthropic["configured"] is configured
+    assert anthropic["active"] is active
+    assert {field["key"] for field in anthropic["fields"]} >= {
+        "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL_NAME",
+    }
+    assert "sk-ant-test-secret" not in repr(groups)
 
 
 def test_user_managed_voice_and_avatar_startup_controls_are_grouped_by_owner() -> None:
@@ -340,6 +364,7 @@ def test_cooperative_settings_preserve_all_existing_role_backend_choices() -> No
     ("hybrid2", "deepseek-flash", True),
     ("deepseek", "deepseek-v4-pro", False),
     ("local", "deepseek-flash", False),
+    ("anthropic", "deepseek-flash", False),
 ])
 def test_chat_image_capability_is_published_from_the_selected_model(provider, model, supported):
     import llm.client as llm_client

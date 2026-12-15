@@ -750,6 +750,44 @@ does not use the pure-local backend selector. No profile is an automatic fallbac
 after a DeepSeek failure. The main flow is unified on Cooperative; basic and
 professional remain available. See [Chat runtime and settings migration](docs/chat-runtime-convergence.md).
 
+### Optional Anthropic (Claude) Main Chat
+
+Main Chat can run on Claude through the native Anthropic Messages API. Select
+**Anthropic (Claude)** as the default model profile (`LLM_PROVIDER=anthropic`)
+and fill the **Anthropic (Claude)** model group, then restart the backend:
+
+- `ANTHROPIC_API_KEY`: your Anthropic API key. The ACP Claude preset uses the
+  same key, so it is entered once.
+- `ANTHROPIC_BASE_URL`: optional; leave it empty for the official endpoint, or
+  set a compatible gateway.
+- `ANTHROPIC_MODEL_NAME`: free text, default `claude-sonnet-5-5`. Only Claude
+  4.7-generation and later models are supported; older models reject the
+  request shape.
+- `ANTHROPIC_EFFORT`: `low` (default), `medium`, `high`, `xhigh` or `max`;
+  higher effort gives deeper replies at more latency and cost, and Claude more
+  often thinks before it speaks, which delays the first voice.
+
+Prompt caching of the system prompt (persona and coordination contract) is on
+by default; the per-turn frame, history included, is not cached. A repeated turn
+should report cache-read tokens as cached input tokens to a usage observer; see
+the configuration guide for the usage mapping.
+
+Main Chat asks Claude for JSON in its prompt only, so no extra configuration is
+needed. Claude receives text only: an attached image produces the standard
+"visual context unavailable" notice. See the
+[configuration guide](config/README.md#anthropic-claude-main-chat).
+
+If Claude refuses a request, the turn fails visibly with an error naming the
+refusal category, which is also written to the log. A turn that spends its whole
+reply budget thinking before it writes any text fails visibly the same way.
+Amadeus does not retry the request or switch to a fallback model.
+
+Claude serves Main Chat only; the auxiliary roles do not call it. Enter
+`DEEPSEEK_API_KEY` and set each auxiliary role's **Provider override** (or
+**Model connection**) to **DeepSeek**; see
+[auxiliary roles with Anthropic](config/README.md#auxiliary-roles-with-anthropic-main-chat)
+for how each role behaves without one.
+
 ### Optional remote model recommendations
 
 These are recommended profiles for the current APIs. They do not change the
@@ -759,6 +797,7 @@ failure:
 | Responsibility | Recommended profile | Current boundary |
 |---|---|---|
 | Main Chat API | DeepSeek Flash: `DEEPSEEK_BASE_URL=https://api.deepseek.com` and `DEEPSEEK_MODEL_NAME=deepseek-flash` | `deepseek-flash` is the recommended API model name; see the [official model-name guidance](https://api-docs.deepseek.com/quick_start/agent_integrations/). Existing explicit model settings are preserved. |
+| Main Chat API (Claude, optional) | Anthropic (Claude): `LLM_PROVIDER=anthropic` and `ANTHROPIC_MODEL_NAME=claude-sonnet-5-5` | Text-only: Settings and status show the connection as configured or active and report no image support; an attached image produces the "visual context unavailable" notice. Claude 4.7-generation and later models only. |
 | Remote speech synthesis | **Fish Audio S2.1**: `TTS_BACKEND=fish_audio`, `FISH_TTS_MODEL=s2.1-pro-free`; Kurisu voice: `FISH_TTS_REFERENCE_ID=b450b19370434173b121446057622e9b` | Bidirectional WebSocket streaming; locally committed sentence chunks use `text → flush`, with incremental audio output. Existing Chat sentence scheduling is preserved. |
 | Multimodal / Vision | Prefer `gemini-3.7-flash`; use `gemini-3.5-flash` as a more conservative compatibility profile | Host-owned visual context performs capture in-process, while image delivery still follows the Main Chat Provider. Independent Gemini Vision API routing is not implemented and does not imply restoring the retired Gemini Live sidecar. |
 | Work execution Provider | Pi for daily tasks; Codex App Server for complex coding | Desktop installation includes the pinned Pi runtime; [configure model credentials](docs/pi-rpc-provider.md). OpenClaw remains optional for explicit selection; Browser retains managed-page operations. |

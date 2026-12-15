@@ -336,6 +336,7 @@
   "Connecting…": "正在连接…",
   "Connection details": "连接设置",
   "Connection details and diagnostics": "连接详情与诊断",
+  "Connection did not complete within 20 seconds.": "连接未在 20 秒内完成。",
   "Connection failed": "连接失败",
   "Connection implementation for the optional pure-local Main conversation profile.": "可选纯本地主对话配置所使用的连接实现。",
   "Connects to Luna text only; VN behavior still uses the selected experimental profile.": "仅连接 Luna 原文流；VN 的行为仍使用当前选定的实验配置。",

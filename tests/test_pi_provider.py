@@ -244,11 +244,10 @@ def _installed_pi_runtime(tmp_path, monkeypatch):
     from config import settings
 
     runtime = tmp_path / "pi_runtime"
-    packages = {
-        "@earendil-works/pi-coding-agent": pi.PI_VERSION,
-        "pi-simple-web-tools": "0.1.0",
-    }
-    for name, version in packages.items():
+    # Mirror npm ci so an adapter pin that lags the shipped manifest fails here.
+    dependencies = json.loads((pi.RUNTIME_DIR / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    for name in ("@earendil-works/pi-coding-agent", "pi-simple-web-tools"):
+        version = dependencies[name]
         package = runtime / "node_modules" / name / "package.json"
         package.parent.mkdir(parents=True, exist_ok=True)
         package.write_text(json.dumps({"version": version}), encoding="utf-8")
@@ -305,7 +304,7 @@ def test_pi_startup_rejects_missing_selected_model_credentials(tmp_path, monkeyp
 def test_pi_startup_rejects_previous_runtime_before_authentication(tmp_path, monkeypatch):
     runtime = _installed_pi_runtime(tmp_path, monkeypatch)
     package = runtime / "node_modules/@earendil-works/pi-coding-agent/package.json"
-    package.write_text(json.dumps({"version": "0.86.1"}), encoding="utf-8")
+    package.write_text(json.dumps({"version": "1.2.0"}), encoding="utf-8")
 
     def probe(*_args, **_kwargs):
         pytest.fail("An incompatible runtime must not reach authentication")

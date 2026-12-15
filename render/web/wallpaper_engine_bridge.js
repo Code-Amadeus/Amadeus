@@ -329,6 +329,9 @@
       dispatchPointerWheel(call.args && call.args[0]);
       return;
     }
+    // Composer state is for the Slice composer and the companion panel, which
+    // shares this stream. The scene has no composer to update.
+    if (call.method === "composerEvent") return;
     call = cloneCall(call);
     const skipByFlag = {
       noCharacter: {

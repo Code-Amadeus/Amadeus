@@ -84,6 +84,7 @@ const MODEL_LABELS: Record<string, string> = {
   deepseek: 'DeepSeek',
   openai: 'OpenAI-compatible',
   gemini: 'Gemini',
+  anthropic: 'Anthropic (Claude)',
   bedrock: 'AWS Bedrock',
   local: 'Pure-local model',
   hybrid: 'Hybrid local + Bedrock',
