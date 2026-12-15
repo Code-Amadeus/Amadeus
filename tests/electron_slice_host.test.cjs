@@ -30,6 +30,7 @@ class FakeElement {
   }
 
   getBoundingClientRect() {
+    if (this.hidden) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
     const offset = this.offsetParentRect;
     const left = this.style.left ? offset.left + Number.parseFloat(this.style.left) : this.rect.left;
     const top = this.style.top ? offset.top + Number.parseFloat(this.style.top) : this.rect.top;
@@ -50,6 +51,15 @@ class FakeElement {
   closest(selector) {
     for (let p = this; p; p = p.parent) {
       if (p.matches && p.matches(selector)) return p;
+    }
+    return null;
+  }
+
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (child.matches(selector)) return child;
+      const nested = child.querySelector(selector);
+      if (nested) return nested;
     }
     return null;
   }
@@ -101,8 +111,11 @@ function createHarness(options) {
   const dot = new FakeElement('crt-canvas-surface-dot', { left: 1250, top: 310, width: 16, height: 16 });
   const status = new FakeElement('crt-canvas-surface-status', { left: 1150, top: 309, width: 80, height: 18 });
   const card = new FakeElement('crt-canvas-surface-card', { left: 630, top: 345, width: 500, height: 350 });
+  card.hidden = Boolean(opts.cardHidden);
   card.style.position = 'absolute';
   const header = new FakeElement('crt-canvas-semantic-header', { left: 640, top: 350, width: 480, height: 30 });
+  header.style.left = '10px';
+  header.style.top = '5px';
   const cardBody = new FakeElement('crt-canvas-body', { left: 640, top: 390, width: 480, height: 280 });
   root.appendChild(dot);
   root.appendChild(status);
@@ -182,6 +195,7 @@ function createHarness(options) {
     windowListeners[type] = (windowListeners[type] || []).filter((entry) => entry.fn !== fn);
   };
 
+  const resizeObservers = [];
   const context = {
     window,
     document,
@@ -203,6 +217,10 @@ function createHarness(options) {
       close() {}
     },
     MutationObserver: class { constructor() {} observe() {} disconnect() {} },
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; this.targets = []; resizeObservers.push(this); }
+      observe(target) { this.targets.push(target); }
+    },
     URLSearchParams,
     JSON,
     Promise,
@@ -210,7 +228,12 @@ function createHarness(options) {
   context.window.window = window;
   vm.createContext(context);
   vm.runInContext(source, context);
-  return { context, window, document, elements, positionsStore, surfaceCalls };
+  const notifyResize = (target) => {
+    for (const observer of resizeObservers) {
+      if (observer.targets.includes(target)) observer.callback([{ target }]);
+    }
+  };
+  return { context, window, document, elements, positionsStore, surfaceCalls, notifyResize };
 }
 
 async function settle() {
@@ -312,6 +335,59 @@ test('right-click resets the control to its authored position', async () => {
   assert.equal(elements.status.style.top, '');
   assert.equal(elements.status.style.right, '');
   assert.deepEqual(positionsStore.positions, {});
+});
+
+test('edge-dragged status stays reachable after resize and reload', async () => {
+  const search = '?windowsComposer=1&freeControls=1&bridgePort=17797';
+  const { elements, window, positionsStore } = createHarness({ search, innerWidth: 1920 });
+  await settle();
+  elements.status.dispatchEvent('pointerdown', { button: 0, clientX: 1229, clientY: 315 });
+  window.dispatch('pointermove', { clientX: 0, clientY: 315 });
+  window.dispatch('pointerup', { clientX: 0, clientY: 315 });
+  assert.equal(elements.status.getBoundingClientRect().right, 9);
+  assert.equal(positionsStore.positions.status.x, -71 / 1920);
+
+  window.innerWidth = 3840;
+  window.dispatch('resize');
+  assert.equal(elements.status.getBoundingClientRect().right, 9);
+  assert.equal(positionsStore.writes.length, 1);
+
+  const reloaded = createHarness({
+    search, innerWidth: 3840, controlPositions: positionsStore.positions,
+  });
+  await settle();
+  assert.equal(reloaded.elements.status.getBoundingClientRect().right, 9);
+  const menu = reloaded.elements.status.dispatchEvent('contextmenu', { button: 2 });
+  assert.equal(menu.defaultPrevented, true);
+  assert.deepEqual(reloaded.positionsStore.positions, {});
+});
+
+test('edge-dragged task card keeps its header reachable after resize and reload', async () => {
+  const search = '?windowsComposer=1&freeControls=1&bridgePort=17797';
+  const { elements, window, positionsStore } = createHarness({ search });
+  await settle();
+  elements.card.dispatchEvent('pointerdown', { button: 0, clientX: 1119, clientY: 379, target: elements.header });
+  window.dispatch('pointermove', { clientX: 0, clientY: 0 });
+  window.dispatch('pointerup', { clientX: 0, clientY: 0 });
+  assert.equal(elements.header.getBoundingClientRect().right, 15);
+  assert.equal(elements.header.getBoundingClientRect().bottom, 15);
+
+  window.innerWidth = 3840;
+  window.innerHeight = 2160;
+  elements.header.rect.width = 600;
+  window.dispatch('resize');
+  assert.equal(elements.header.getBoundingClientRect().right, 15);
+  assert.equal(elements.header.getBoundingClientRect().bottom, 15);
+
+  const reloaded = createHarness({
+    search, innerWidth: 3840, innerHeight: 2160, controlPositions: positionsStore.positions, cardHidden: true,
+  });
+  await settle();
+  assert.equal(reloaded.elements.card.style.left, undefined);
+  reloaded.elements.card.hidden = false;
+  reloaded.notifyResize(reloaded.elements.card);
+  assert.equal(reloaded.elements.header.getBoundingClientRect().right, 15);
+  assert.equal(reloaded.elements.header.getBoundingClientRect().bottom, 15);
 });
 
 test('the task card drags only from its semantic header', async () => {

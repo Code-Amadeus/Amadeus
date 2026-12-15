@@ -110,12 +110,14 @@
 
   const DRAG_THRESHOLD_PX = 5;
   const EDGE_MARGIN_PX = 24;
+  const CARD_HANDLE_SELECTOR = ".crt-canvas-semantic-header";
   const CONTROL_SELECTORS = {
     status: ".crt-canvas-surface-status",
     card: ".crt-canvas-surface-card",
   };
   let savedControlPositions = {};
   let suppressClickOn = null;
+  let draggingControl = null;
 
   function controlRoot() {
     return document.querySelector(".crt-canvas-surface");
@@ -155,6 +157,19 @@
     element.style.right = "auto";
   }
 
+  function pinWithinDragBounds(key, element, clientX, clientY, rootRect) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const handle = key === "card" ? element.querySelector(CARD_HANDLE_SELECTOR) : null;
+    const grip = handle ? handle.getBoundingClientRect() : rect;
+    const margin = Math.min(EDGE_MARGIN_PX, Math.max(8, Math.min(grip.width, grip.height) / 2));
+    const offsetX = grip.left - rect.left;
+    const offsetY = grip.top - rect.top;
+    const left = Math.min(Math.max(clientX, margin - grip.width - offsetX), window.innerWidth - margin - offsetX);
+    const top = Math.min(Math.max(clientY, margin - grip.height - offsetY), window.innerHeight - margin - offsetY);
+    pinAt(element, left, top, rootRect);
+  }
+
   function applyControlPositions() {
     if (!freeControls) return;
     const root = controlRoot();
@@ -163,8 +178,8 @@
     for (const key of Object.keys(CONTROL_SELECTORS)) {
       const pos = savedControlPositions[key];
       const element = pos && document.querySelector(CONTROL_SELECTORS[key]);
-      if (!element) continue;
-      pinAt(element, pos.x * window.innerWidth, pos.y * window.innerHeight, rootRect);
+      if (!element || element === draggingControl) continue;
+      pinWithinDragBounds(key, element, pos.x * window.innerWidth, pos.y * window.innerHeight, rootRect);
     }
   }
 
@@ -192,14 +207,7 @@
     const rect = element.getBoundingClientRect();
     const rootRect = root ? root.getBoundingClientRect() : { left: 0, top: 0 };
     pinAt(element, rect.left, rect.top, rootRect);
-    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, rootRect };
-  }
-
-  function dragPinnedControl(element, pin, dx, dy) {
-    const margin = Math.min(EDGE_MARGIN_PX, Math.max(8, Math.min(pin.width, pin.height) / 2));
-    const left = Math.min(Math.max(pin.left + dx, margin - pin.width), window.innerWidth - margin);
-    const top = Math.min(Math.max(pin.top + dy, margin - pin.height), window.innerHeight - margin);
-    pinAt(element, left, top, pin.rootRect);
+    return { left: rect.left, top: rect.top, rootRect };
   }
 
   // The click that ends a drag must not toggle the control. The flag is read
@@ -223,8 +231,11 @@
       const onMove = (move) => {
         if (pin === null
           && Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_THRESHOLD_PX) return;
-        if (pin === null) pin = beginControlDrag(element);
-        dragPinnedControl(element, pin, move.clientX - startX, move.clientY - startY);
+        if (pin === null) {
+          draggingControl = element;
+          pin = beginControlDrag(element);
+        }
+        pinWithinDragBounds(key, element, pin.left + move.clientX - startX, pin.top + move.clientY - startY, pin.rootRect);
         scheduleShapeUpdate();
       };
       const onDone = () => {
@@ -232,6 +243,7 @@
         window.removeEventListener("pointerup", onDone, true);
         window.removeEventListener("pointercancel", onDone, true);
         if (pin === null) return;
+        draggingControl = null;
         rememberControlPosition(key, element);
         suppressResultClick(element);
       };
@@ -251,12 +263,22 @@
     // Let pinned controls leave the authored surface rect; the card clips its
     // own content, so unclipping the root exposes nothing extra.
     if (root) root.style.overflow = "visible";
-    attachControlDrag("status", document.querySelector(CONTROL_SELECTORS.status));
-    attachControlDrag("card", document.querySelector(CONTROL_SELECTORS.card), (event) => (
+    const status = document.querySelector(CONTROL_SELECTORS.status);
+    const card = document.querySelector(CONTROL_SELECTORS.card);
+    attachControlDrag("status", status);
+    attachControlDrag("card", card, (event) => (
       event.target
       && typeof event.target.closest === "function"
-      && Boolean(event.target.closest(".crt-canvas-semantic-header"))
+      && Boolean(event.target.closest(CARD_HANDLE_SELECTOR))
     ));
+    if (typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver(() => {
+        applyControlPositions();
+        scheduleShapeUpdate();
+      });
+      if (status) observer.observe(status);
+      if (card) observer.observe(card);
+    }
     document.addEventListener("click", (event) => {
       if (!suppressClickOn) return;
       const element = suppressClickOn;
