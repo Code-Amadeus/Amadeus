@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openai_codex.errors import TransportClosedError
 
 from agent_host.adapters.codex_app_server import CodexAppServerAdapter
+from agent_host.mcp_connections import McpConnectionSpec
 from agent_host.provider_runtime import ProviderRuntime
 from agent_host.provider_types import ProviderSessionHandle
 from test_codex_app_server_adapter import (
@@ -348,7 +349,18 @@ def test_work_after_release_timeout_cannot_open_a_second_owner(late_unload: bool
             ]
         )
         sdk.unload_on_unsubscribe = False
-        adapter = CodexAppServerAdapter(codex=sdk, release_confirm_timeout_s=0.5)
+        adapter = CodexAppServerAdapter(
+            codex=sdk,
+            release_confirm_timeout_s=0.5,
+            mcp_connections=(McpConnectionSpec(
+                connection_id="exclusive",
+                display_name="Exclusive fixture",
+                transport="stdio",
+                enabled=True,
+                provider_ids=("codex",),
+                command=sys.executable,
+            ),),
+        )
 
         first = await adapter.run(_request(root, "first", write=True), "run-1", _drain)
         assert first.status == "done"
@@ -398,6 +410,63 @@ def test_failed_release_is_observable_and_preserves_business_outcome() -> None:
 
     with tempfile.TemporaryDirectory() as temp_dir:
         asyncio.run(scenario(Path(temp_dir)))
+
+
+@pytest.mark.parametrize("release_status", ["release_unconfirmed", "release_failed"])
+def test_unrelated_read_only_work_can_open_without_mcp_bindings(release_status: str) -> None:
+    async def scenario(root: Path) -> None:
+        other = root / "other"
+        other.mkdir()
+        sdk = _FakeCodex([
+            _FakeThread(f"thread-{n}", _FakeTurn(f"turn-{n}", _success_events(f"turn-{n}")))
+            for n in (1, 2, 3)
+        ])
+        sdk.unload_on_unsubscribe = False
+        if release_status == "release_failed":
+            sdk.unsubscribe_error = RuntimeError("RPC temporarily unavailable")
+        adapter = CodexAppServerAdapter(
+            codex=sdk, mcp_connections=(), release_confirm_timeout_s=0.5
+        )
+
+        first = await adapter.run(_request(root, "first", write=True), "run-1", _drain)
+        assert first.status == "done"
+        assert _release(first) == release_status
+        assert sdk.loaded == {"thread-1"}
+
+        sdk.unload_on_unsubscribe = True
+        sdk.unsubscribe_error = None
+        for run_id in ("run-2", "run-3"):
+            unrelated = await adapter.run(_request(other, "unrelated", write=False), run_id, _drain)
+            assert unrelated.status == "done"
+            assert _release(unrelated) == "released"
+            assert sdk.loaded == {"thread-1"}
+
+        assert await adapter.close() is None
+        assert sdk.unsubscribes == ["thread-1", "thread-2", "thread-3", "thread-1"]
+        assert sdk.loaded == set()
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        asyncio.run(scenario(Path(temp_dir)))
+
+
+def test_resume_without_mcp_bindings_can_release_previously_unconfirmed_thread(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        thread = _FakeThread("thread-1", _FakeTurn("turn-1", _success_events("turn-1")))
+        sdk = _FakeCodex([thread])
+        sdk.unsubscribe_error = RuntimeError("RPC temporarily unavailable")
+        adapter = CodexAppServerAdapter(codex=sdk, mcp_connections=())
+        first = await adapter.run(_request(tmp_path, "first", write=False), "run-1", _drain)
+        assert _release(first) == "release_failed"
+
+        sdk.unsubscribe_error = None
+        resumed = await adapter.run(
+            _request(tmp_path, "resume", write=False, session=first.session), "run-2", _drain
+        )
+        assert resumed.status == "done"
+        assert _release(resumed) == "released"
+        assert sdk.unsubscribes == ["thread-1", "thread-1"]
+
+    asyncio.run(scenario())
 
 
 def test_injected_client_without_release_api_reports_unsupported() -> None:

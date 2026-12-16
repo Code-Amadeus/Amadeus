@@ -72,6 +72,7 @@ from agent_host.provider_handoff import (
 from agent_host.mcp_connections import (
     McpConnectionSpec,
     codex_mcp_config_overrides,
+    connections_for_provider,
     load_mcp_connections,
     mcp_provider_environment,
 )
@@ -697,9 +698,11 @@ class CodexAppServerAdapter:
                         raise RuntimeError("Codex adapter is closed")
                     thread = await self._open_thread(codex, request, cwd)
                     opened_thread_id = str(thread.id)
-                    dependents = self._thread_runs.setdefault(opened_thread_id, set())
-                    assert dependents is not None
-                    dependents.add(run_id)
+                    dependents = self._thread_runs.get(opened_thread_id)
+                    if dependents is None:
+                        self._thread_runs[opened_thread_id] = {run_id}
+                    else:
+                        dependents.add(run_id)
                     break
             await emit(ProviderEvent(provider=self.provider_id, run_id=run_id,
                 type="session.opened", session=self._session(str(thread.id), request.session)))
@@ -1168,6 +1171,8 @@ class CodexAppServerAdapter:
                 self._release_gate.set()
 
     async def _confirm_prior_unloads(self, codex: Any) -> None:
+        if not connections_for_provider(self._mcp_connections, self.provider_id):
+            return
         for thread_id, dependents in tuple(self._thread_runs.items()):
             if dependents is not None:
                 continue
