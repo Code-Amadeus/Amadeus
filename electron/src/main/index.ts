@@ -296,6 +296,7 @@ type WallpaperBridgeDescriptor = {
   renderMaxFps: number
   renderTextureSampling: boolean
   renderMaxResolution: number | null
+  renderPoseFadeMs: number | null
   sliceBounds: { x: number; y: number; width: number; height: number }
 }
 
@@ -698,6 +699,9 @@ function normalizeWallpaperBridge(raw: unknown): WallpaperBridgeDescriptor | nul
   const renderMaxResolution = value.renderMaxResolution == null
     ? null
     : Number(value.renderMaxResolution)
+  const renderPoseFadeMs = value.renderPoseFadeMs == null
+    ? null
+    : Number(value.renderPoseFadeMs)
   if (
     assetPort < 0
     || bridgePort < 0
@@ -730,6 +734,9 @@ function normalizeWallpaperBridge(raw: unknown): WallpaperBridgeDescriptor | nul
     renderMaxFps,
     renderTextureSampling: value.renderTextureSampling === true,
     renderMaxResolution,
+    renderPoseFadeMs: renderPoseFadeMs !== null && Number.isFinite(renderPoseFadeMs) && renderPoseFadeMs >= 0
+      ? renderPoseFadeMs
+      : null,
     sliceBounds,
   }
 }
@@ -762,6 +769,9 @@ function electronSliceUrl(bridge: WallpaperBridgeDescriptor): string {
   })
   if (bridge.renderMaxResolution !== null) {
     query.set('renderMaxResolution', String(bridge.renderMaxResolution))
+  }
+  if (bridge.renderPoseFadeMs !== null) {
+    query.set('renderPoseFadeMs', String(bridge.renderPoseFadeMs))
   }
   if (wallpaperWindowPolicy(process.platform).hostMode === 'scene') {
     query.set('host', 'electron')
@@ -1111,7 +1121,11 @@ function createElectronSliceWindow(rawBridge: unknown): boolean {
       console.error(`[electron-slice:renderer] ${message} (${sourceId}:${line})`)
     }
   })
-  window.webContents.on('render-process-gone', () => {
+  window.webContents.on('render-process-gone', (_event, details) => {
+    // A renderer that exits or never starts (for example when Chromium cannot
+    // create sandboxed processes) only fails loadURL with a generic ERR_FAILED
+    // and emits no did-fail-load, so this is the one place that knows why.
+    console.error(`[electron-slice] renderer process gone: ${details.reason} (exit ${details.exitCode})`)
     resetElectronSliceRenderReadiness(window)
     if (platformPolicy.hostMode === 'scene') electronCanvasLifecycle.reset()
   })
@@ -2371,6 +2385,28 @@ ipcMain.handle('chat-avatars.clear', (event, role: ChatAvatarRole) => {
     }
   }
 })
+ipcMain.handle('wallpaper-auip.setting', (event, phase: unknown, value: unknown) => {
+  const isWindowsComposer = process.platform === 'win32'
+    && event.senderFrame === event.sender.mainFrame
+    && (event.sender === electronSliceWindow?.webContents || event.sender === electronCanvasLifecycle.window?.webContents)
+  if (!isWindowsComposer) return { ok: false }
+  const key = 'AUIP_INTERACTION_ENABLED'
+  try {
+    if (phase === 'save' && typeof value === 'boolean') {
+      const saved = desktopSettings.update(process.env, { values: { [key]: value } })
+      const revisions = saved.pendingRevisions as Record<string, number> | undefined
+      return { ok: true, revision: revisions?.[key] }
+    }
+    if (phase === 'applied' && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+      desktopSettings.markApplied(process.env, { [key]: value })
+      return { ok: true }
+    }
+  } catch {
+    return { ok: false }
+  }
+  return { ok: false }
+})
+
 ipcMain.handle('main-window.focus', (event) => {
   const isWindowsSlice = process.platform === 'win32'
     && (event.sender === electronSliceWindow?.webContents || event.sender === electronCanvasLifecycle.window?.webContents)

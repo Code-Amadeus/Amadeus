@@ -6,7 +6,7 @@ const { projectStartupFields } = loadTypeScript(new URL('../src/shared/startupSe
 
 test('remote model services remain discoverable before credentials exist', () => {
   const groups = exports.buildRemoteModelConnectionCatalog('deepseek', null)
-  assert.deepEqual(groups.map(group => group.id), ['deepseek', 'openai', 'gemini', 'bedrock'])
+  assert.deepEqual(groups.map(group => group.id), ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock'])
   assert.equal(groups.find(group => group.id === 'deepseek').active, true)
   assert.equal(groups.find(group => group.id === 'deepseek').configured, false)
   assert.equal(groups.find(group => group.id === 'deepseek').status, 'Needs setup')
@@ -25,6 +25,22 @@ test('desktop credential state changes status without changing the provider cata
   assert.equal(openai.fields.find(item => item.key === 'OPENAI_BASE_URL').value, 'https://example.invalid/v1')
 })
 
+test('the Anthropic connection is configured by its key and active only when selected', () => {
+  const unset = exports.buildRemoteModelConnectionCatalog('anthropic', null).find(group => group.id === 'anthropic')
+  assert.equal(unset.label, 'Anthropic (Claude)')
+  assert.equal(unset.active, true)
+  assert.equal(unset.configured, false)
+  assert.equal(unset.status, 'Needs setup')
+  assert.ok(['ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL_NAME', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_EFFORT']
+    .every(key => unset.fields.some(field => field.key === key)))
+  const saved = exports.buildRemoteModelConnectionCatalog('deepseek', {
+    values: {}, secrets: { ANTHROPIC_API_KEY: { configured: true } },
+  }).find(group => group.id === 'anthropic')
+  assert.equal(saved.active, false)
+  assert.equal(saved.configured, true)
+  assert.equal(saved.status, 'Credential saved')
+})
+
 test('local, hybrid and RAG entries remain discoverable while the backend is offline', () => {
   const local = exports.buildLocalModelConnectionCatalog('hybrid2', null)
   const optional = exports.buildOptionalModelServiceCatalog(null)
@@ -41,10 +57,12 @@ test('model inheritance and local engine selection retain independent saved inpu
   const hybrid = groups.find(group => group.id === 'hybrid_local')
   assert.equal(hybrid.fields.find(field => field.key === 'HYBRID_LOCAL_LLM_URL').value, snapshot.values.LOCAL_LLM_URL)
   assert.equal(hybrid.fields.find(field => field.key === 'HYBRID_LOCAL_LLM_MODEL').value, 'local-model')
-  assert.ok(groups[0].fields.some(field => field.key === 'LOCAL_LLM_OLLAMA_URL'))
+  const ollamaKeys = ['LOCAL_LLM_OLLAMA_URL', 'LOCAL_LLM_OLLAMA_CONTEXT', 'LOCAL_LLM_OLLAMA_THINK']
+  for (const key of ollamaKeys) assert.ok(groups[0].fields.some(field => field.key === key))
   assert.ok(!groups[0].fields.some(field => field.key === 'LOCAL_LLM_CLI_PATH'))
   const changed = exports.buildLocalModelConnectionCatalog('local', { values: { ...snapshot.values, LOCAL_LLM_TYPE: 'cli', HYBRID_LOCAL_LLM_MODEL: '' } })
   assert.equal(changed[0].fields.find(field => field.key === 'LOCAL_LLM_CLI_PATH').value, 'kept-cli')
+  assert.ok(!changed[0].fields.some(field => ollamaKeys.includes(field.key)))
   assert.equal(changed[1].fields.find(field => field.key === 'HYBRID_LOCAL_LLM_MODEL').value, '')
 })
 

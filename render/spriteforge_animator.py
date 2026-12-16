@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 
+from config import settings
 from config.asset_paths import (
     SPRITEFORGE_GRAPH_CONFIG,
     SPRITEFORGE_MOUTH_CONFIG,
@@ -658,6 +659,7 @@ class SpriteForgeAnimator:
                 "closedEyeSpeakingTriggerLabel": _CLOSED_EYE_SPEAKING_TRIGGER_LABEL,
                 "closedEyeSpeakingChance": _CLOSED_EYE_SPEAKING_CHANCE,
                 "postSpeechHoldSec": POST_SPEECH_HOLD_SEC,
+                "reverseEntryOnRelease": bool(settings.RENDER_POSE_RELEASE_REVERSE),
                 "idleStandbyEntryLabel": _IDLE_STANDBY_ENTRY_LABEL,
                 "idleStandbyDelaySec": IDLE_STANDBY_DELAY_SEC,
                 "seriousSpeakingLabels": sorted(_SERIOUS_SPEAKING_LABELS),

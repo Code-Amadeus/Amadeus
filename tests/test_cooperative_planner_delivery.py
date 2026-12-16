@@ -2,13 +2,15 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from server.compound_control import CompoundControlPlan
 from server.cooperative_delivery import CooperativeHostDelivery, ConversationSayDecoder
-from server.cooperative_delivery import DelegateRoleDecoder
+from server.cooperative_delivery import DelegateRoleDecoder, query_role_messages
+from server.protocol import Method
 from test_auip_launch import _seed_app
 from test_chat_role_delivery import streaming_role as streaming_role
 from test_cooperative_pending_turn import pending_host as pending_host
@@ -446,6 +448,76 @@ async def test_inline_delegate_starts_work_without_waiting_for_model_tail(
         send_tag.set()
         context.host.adapter.release.set()
         await context.finish()
+
+
+@pytest.mark.parametrize("tag_closed", [False, True])
+async def test_anthropic_refusal_stops_a_delegate_turn_only_before_its_tag_closes(
+        pending_host, streaming_role, monkeypatch, tag_closed):
+    # Anthropic reports a refusal in its final event, after text has streamed.
+    # A closed DELEGATE tag commits the handoff and closes the stream at once,
+    # so a refusal can stop the handoff only while the tag is still open.
+    from anthropic.types import MessageDeltaUsage, RawMessageDeltaEvent, RawMessageStopEvent
+    from anthropic.types.raw_message_delta_event import Delta
+    from llm import client
+    from test_llm_message_query_backends import _Stream, _anthropic_text_delta, _refusal_details
+
+    context, shared = pending_host, streaming_role
+    text = "帮我做一个简单的清单页吧。"
+    stream = _Stream([
+        _anthropic_text_delta("ええ、作ってみるわ。"),
+        _anthropic_text_delta("[DELEGATE op=work]" if tag_closed else "[DELEGATE op="),
+        RawMessageDeltaEvent(type="message_delta", delta=Delta(
+            stop_reason="refusal", stop_details=_refusal_details("cyber")),
+            usage=MessageDeltaUsage(output_tokens=3)),
+        RawMessageStopEvent(type="message_stop"),
+    ])
+    monkeypatch.setattr(client, "LLM_PROVIDER", "anthropic")
+    monkeypatch.setattr(client, "anthropic_client",
+        SimpleNamespace(messages=SimpleNamespace(create=lambda **_kwargs:stream)))
+    planner_calls = []
+
+    async def query(messages, *, on_text=None, **_kwargs):
+        if json.loads(messages[-1]["content"])["source_kind"] != "user":
+            return "確認したわ。"
+        return await query_role_messages(client.remote_llm_messages_query, messages,
+            on_text=on_text)
+
+    async def planner(*_args):
+        planner_calls.append(True)
+        return planned(context.manager.provider, text, text, "execute", one_off=True)
+
+    delivery = CooperativeHostDelivery(session_id=context.session_id,
+        display=shared.display.publish, partial_display=shared.display.publish_partial,
+        allows=shared.display.allows,
+        role_stream_factory=lambda cause, **kwargs:shared.runtime.begin_role_text_stream(
+            turn_id=cause, **kwargs),
+        narration_sink=shared.narration, record_display=shared.history)
+    context.manager.publish_factory = lambda _session:delivery
+    context.manager.query, context.manager.work_planner = query, planner
+    try:
+        await context.handler.send_text(text, session_id=context.session_id,
+            turn_id="refused-delegate")
+        await asyncio.wait_for(context.handler._stream_task, 3)
+        receipt = context.manager.ingresses[context.session_id].receipts.get("refused-delegate")
+    finally:
+        context.host.adapter.release.set()
+        await context.finish()
+
+    errors = [payload["error"] for method, payload in shared.emitted
+        if method == Method.CHAT_ERROR]
+    assert stream.closed
+    if tag_closed:
+        # The handoff committed when the tag closed; the refusal was never read.
+        assert stream.consumed == 2 and errors == []
+        assert planner_calls and receipt["state"] == "work_started"
+    else:
+        # The refusal fails the turn before any Work plan; the line already
+        # streamed stays delivered.
+        assert not planner_calls and receipt is None
+        assert context.host.adapter.calls == 0
+        assert [payload["token"] for method, payload in shared.emitted
+            if method == Method.CHAT_TOKEN] == ["ええ、作ってみるわ。"]
+        assert len(errors) == 1 and "ModelStopError" in errors[0] and "cyber" in errors[0]
 
 
 @pytest.mark.parametrize(("raw", "value", "allow_work", "say"), [

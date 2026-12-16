@@ -239,6 +239,19 @@ def test_packs_without_a_canvas_keep_frame_fitting(tmp_path: Path, monkeypatch) 
     assert engine.clip_configs == {}
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_runtime_config_carries_the_reverse_setting(tmp_path: Path, monkeypatch, enabled: bool) -> None:
+    root = tmp_path / "kurisu"
+    _write_pack(root)
+    monkeypatch.setattr(animator_module, "SPRITEFORGE_RUNTIME_ROOT", root)
+    monkeypatch.setattr(animator_module.settings, "RENDER_POSE_RELEASE_REVERSE", enabled)
+    engine = _EngineProbe()
+
+    assert SpriteForgeAnimator(engine).start() is True
+
+    assert engine.graph["config"]["reverseEntryOnRelease"] is enabled
+
+
 def test_animator_is_optional_when_character_pack_is_absent(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(animator_module, "SPRITEFORGE_RUNTIME_ROOT", tmp_path / "missing")
     engine = _EngineProbe()

@@ -10,7 +10,7 @@
 <p>
   <a href="https://www.bilibili.com/video/BV1783G6hEYY/"><img src="https://img.shields.io/badge/demo-Bilibili-b94b43?labelColor=191a1d&amp;logo=bilibili&amp;logoColor=e8e2d4" alt="Bilibili demo"/></a>
   <a href="#系统架构"><img src="https://img.shields.io/badge/architecture-current-444449?labelColor=191a1d" alt="系统架构"/></a>
-  <a href="./docs/alpha-0.17.1.md"><img src="https://img.shields.io/badge/version-0.17.1_Alpha-b94b43?labelColor=191a1d" alt="0.17.1 Alpha"/></a>
+  <a href="./docs/alpha-0.18.0-alpha.1.md"><img src="https://img.shields.io/badge/version-0.18_Alpha_1_candidate-b94b43?labelColor=191a1d" alt="0.18 Alpha 1 候选"/></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-444449?labelColor=191a1d" alt="AGPL-3.0 license"/></a>
   <br/>
   <a href="#快速开始"><img src="https://img.shields.io/badge/Windows-reference-444449?labelColor=191a1d" alt="Windows — 参考平台"/></a>
@@ -49,8 +49,8 @@ Amadeus 试图把这些体验连成一个闭环：
 持久化与恢复。
 
 > [!IMPORTANT]
-> 本仓库包含可构建、可运行的公开源码，本分支为 **0.17.1 Alpha**，
-> 不是带安装器的正式桌面发行版。Amadeus 第一方代码依据
+> 本分支为 **0.18 Alpha 1 源码预览**。[Alpha 指南](docs/alpha-0.18.0-alpha.1.md)说明 Eidema 依赖、使用记忆和形成记忆的两个开关。
+> Amadeus 第一方代码依据
 > [GNU Affero General Public License v3.0（AGPL-3.0）](LICENSE) 开源。
 > 第三方代码与外部资产保留各自条款。
 >
@@ -655,6 +655,35 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 任何 profile 都不会在 DeepSeek 失败后自动接管。
 主流程已统一为 Cooperative，保留 basic/professional，见[运行时与配置迁移说明](docs/chat-runtime-convergence.md)。
 
+### 可选 Anthropic (Claude) 主 Chat
+
+主 Chat 可以通过原生 Anthropic Messages API 运行在 Claude 上。把默认模型配置
+选为 **Anthropic (Claude)**（`LLM_PROVIDER=anthropic`），填写
+**Anthropic (Claude)** 模型分组，然后重启后端：
+
+- `ANTHROPIC_API_KEY`：Anthropic API 密钥。ACP Claude 预设共用同一个密钥，只需填写一次。
+- `ANTHROPIC_BASE_URL`：可选；留空使用官方端点，也可以填写兼容网关。
+- `ANTHROPIC_MODEL_NAME`：自由填写，默认 `claude-sonnet-5-5`。只支持 Claude 4.7
+  代及之后的模型；更早的模型会拒绝这一请求形状。
+- `ANTHROPIC_EFFORT`：`low`（默认）、`medium`、`high`、`xhigh` 或 `max`；
+  强度越高，回复越深入，延迟和费用也越高，Claude 也更常先思考再说话，首句语音会更晚。
+
+系统提示（人设与协调契约）的提示词缓存默认开启；每轮的帧（含历史）不缓存。
+重复的轮次应当向用量观察者报告缓存读取 token，
+计入缓存输入 token；用量映射见配置说明。
+
+主 Chat 只在提示词中要求 Claude 返回 JSON，无需额外配置。Claude 只接收文本：
+附加图片时会得到标准的“视觉上下文不可用”提示。详见
+[配置说明](config/README.md#anthropic-claude-main-chat)。
+
+如果 Claude 拒绝某个请求，这一轮会明确失败，错误中写明拒绝类别，日志中也会记录该类别。
+如果某一轮在写出任何文本之前就把回复预算全部用于思考，也会同样明确失败。
+Amadeus 不会重试请求，也不会改用备用模型。
+
+Claude 只承担主 Chat，辅助角色不会调用它。请填写 `DEEPSEEK_API_KEY`，并把每个辅助角色的
+**服务提供方覆盖**（或 **模型连接**）设为 **DeepSeek**；未设置时各角色的行为见
+[Anthropic 下的辅助角色](config/README.md#auxiliary-roles-with-anthropic-main-chat)。
+
 ### 可选远程模型建议
 
 下表是面向当前 API 的推荐 profile，不改变上述角色分工，也不会在端点
@@ -663,6 +692,7 @@ Amadeus 不会替你启动 Luna 或选择其 hook；**结束陪玩**只断开原
 | 职责 | 推荐 profile | 当前边界 |
 |---|---|---|
 | 主 Chat API | DeepSeek-V4-Flash-0731：`DEEPSEEK_BASE_URL=https://api.deepseek.com`，`DEEPSEEK_MODEL_NAME=deepseek-v4-flash` | `deepseek-v4-flash` 是稳定 API alias，当前指向 0731 版本；不把日期写进运行时 model id。 |
+| 主 Chat API（Claude，可选） | Anthropic (Claude)：`LLM_PROVIDER=anthropic`，`ANTHROPIC_MODEL_NAME=claude-sonnet-5-5` | 仅文本：设置和状态页显示连接是否已配置、是否在用，并标明不支持图像；附加图片时得到“视觉上下文不可用”提示。只支持 Claude 4.7 代及之后的模型。 |
 | 远程语音合成 TTS | 推荐 **Fish Audio S2.1**：`TTS_BACKEND=fish_audio`、`FISH_TTS_MODEL=s2.1-pro-free`；Kurisu 音色：`FISH_TTS_REFERENCE_ID=b450b19370434173b121446057622e9b` | WebSocket 双向流式 API；本地分句片段按 `text → flush` 发送，音频逐块接收。主 Chat 保留现有分句调度；不直接发送原始 LLM token。 |
 | 多模态 / Vision | 优先 `gemini-3.7-flash`；需要较保守的兼容 profile 时可用 `gemini-3.5-flash` | 当前由 Host 内部 visual-context 链负责图像采集，图像发送仍跟随主 Chat provider；独立 Gemini Vision API 路由尚未实现，也不代表恢复旧 Gemini Live sidecar。 |
 | Work 执行 Provider | 日常任务默认 Pi；复杂开发使用 Codex App Server | 桌面安装已包含固定版本的 Pi 运行时，仍需[配置模型凭据](docs/pi-rpc-provider.md)。OpenClaw 保留为可显式选择的 Provider，Browser 保留受管页面操作。 |
@@ -741,7 +771,7 @@ Windows 下推荐用开源的
 Windows 默认先打开控制台（`AMADEUS_WINDOWS_STARTUP_MODE=window`）。可通过侧栏
 **Wallpaper**，或在 **设置 → 常规 → 启动方式** 中选择直接进入壁纸。
 启用后，托管壁纸模式管理 Lively 2.2.1.0 的准备、挂载，并在正常选择 **Quit Amadeus** 时恢复原壁纸；
-`--no-wallpaper` 可启动普通窗口。首次缺少宿主时通过 winget 安装，源码环境首次构建辅助程序需要 .NET 8 SDK。
+`--no-wallpaper` 可启动普通窗口。首次缺少宿主时通过 winget 安装；辅助程序是随源码提供的 Python 脚本，由后端解释器运行，无需构建或 .NET SDK。
 输入框和异常退出限制仍见 [#185](https://github.com/Code-Amadeus/Amadeus/issues/185)。
 详见 [Windows 生命周期与实验](docs/windows_wallpaper_lifecycle.md)。
 

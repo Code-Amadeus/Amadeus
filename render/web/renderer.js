@@ -32,6 +32,15 @@
     textureSampling: renderParams.get("renderTextureSampling"),
     devicePixelRatio: window.devicePixelRatio,
   });
+  // Cross-fade applied on the post-speech release path when a clip change has
+  // no authored transition clip — the pose release back to idle/standing. 0
+  // keeps the previous hard cut; absent/invalid values fall back to 200 ms.
+  const poseFadeMs = (() => {
+    const raw = renderParams.get("renderPoseFadeMs");
+    if (raw === null || raw === "") return 200;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.min(2000, Math.max(0, value)) : 200;
+  })();
   const app = new PIXI.Application({
     resizeTo: document.getElementById("canvas-container"),
     backgroundAlpha: 0,          // Transparent background
@@ -59,6 +68,15 @@
       this.sprite = new PIXI.Sprite();
       this.sprite.anchor.set(0.5, 1.0);  // Bottom-center alignment
       this.container.addChild(this.sprite);
+
+      // Outgoing-pose overlay: dissolves the previously displayed frame above
+      // the incoming clip on a release hop with no authored transition frames.
+      this._poseFadeMs = poseFadeMs;
+      this._poseFade = null;
+      this._poseFadeSprite = new PIXI.Sprite();
+      this._poseFadeSprite.anchor.set(0.5, 1.0);
+      this._poseFadeSprite.visible = false;
+      this.container.addChild(this._poseFadeSprite);
 
       /** emotion → PIXI.Texture[] */
       this._frames = {};
@@ -158,6 +176,7 @@
         this._videoFrozenHold = false;
         this._releaseVideoDisplay();
         this._releaseFrameVideoSource();
+        this._endPoseFade();
         this._mouthOverlay.texture = PIXI.Texture.EMPTY;
         this._hideMouthLayer();
         this._transitionQueue = [];
@@ -348,9 +367,35 @@
       this._frameStore.replacePins("transition:" + key, list);
     }
 
+    // A once-then-hold copy of a clip that plays its frames backwards. It shares
+    // the clip's frame URLs, so textures load once. It has no video descriptor,
+    // so it always plays from static frames (the video decoder only runs forward).
+    reversedClipLabel(label) {
+      const urls = this._frameUrls[label];
+      if (!urls || !urls.length) return null;
+      const reversed = label + "@reverse";
+      const interval = this._frameIntervals[label] || this._clipConfigs[label]?.frameIntervalMs || 150;
+      this.loadFrames(reversed, urls.slice().reverse());
+      if (this._frameIntervals[reversed] !== interval) this.setIdleFrameIntervalMs(reversed, interval);
+      const source = this._clipConfigs[label] || {};
+      const config = { loopMode: "once_then_hold", frameIntervalMs: interval };
+      if (source.canvasWidth && source.canvasHeight) {
+        config.canvasWidth = source.canvasWidth;
+        config.canvasHeight = source.canvasHeight;
+      }
+      const current = this._clipConfigs[reversed];
+      if (!current || JSON.stringify(current) !== JSON.stringify(config)) this.setClipConfig(reversed, config);
+      return reversed;
+    }
+
+    hasTransitionFrames(fromEmotion, toEmotion) {
+      const frames = this._transitions[`${fromEmotion}->${toEmotion}`];
+      return !!(frames && frames.length);
+    }
+
     // ---- State control ----
 
-    setEmotion(emotion) {
+    setEmotion(emotion, options) {
       if (emotion === this._currentEmotion) return;
       const key = `${this._currentEmotion}->${emotion}`;
       const transFrames = this._transitions[key];
@@ -368,8 +413,15 @@
       this._refreshTextureDemand();
 
       if (transFrames && transFrames.length > 0) {
+        this._endPoseFade();
         this._playTransition(transFrames, () => this._showFrame(0));
       } else {
+        // Only the release path dissolves; authored sequences and interactive
+        // poses keep their authored pacing and never get an overlay. An
+        // ordinary change supersedes any active release fade outright — the
+        // new pose must never stay hidden under the stale outgoing overlay.
+        if (options && options.release === true) this._beginPoseFade();
+        else this._endPoseFade();
         this._showFrame(0);
       }
     }
@@ -992,6 +1044,9 @@
       let tickCount = 0;
       app.ticker.add((delta) => {
         tickCount++;
+        // A fading release overlay owns real time even while the frame loop is
+        // held or idle animation is paused; it must never freeze on screen.
+        this._advancePoseFade();
         if (tickCount % 180 === 1) {  // ~every 3s at 60fps
           console.log("[SpriteRenderer] ticker alive: tick=%d, iAE=%s, held=%s, tq=%d, emo=%s, fidx=%d, intv=%d, deltaMS=%d",
             tickCount, this._idleAnimationEnabled, this._held, this._transitionQueue.length,
@@ -1086,6 +1141,68 @@
       }
     }
 
+    // ---- Pose release cross-fade ----
+
+    // Dissolve the outgoing displayed frame over the first frames of the new
+    // clip on a release hop only. The pose graph has no release clips
+    // (pose -> idle jumps), so the renderer blends what is already on screen
+    // instead of cutting; authored transitions take precedence when present.
+    _beginPoseFade() {
+      const texture = this.sprite.texture;
+      this._endPoseFade();
+      if (!this._poseFadeMs || !this._isTextureReady(texture)) return;
+      // The outgoing frame leaves the displayed window as soon as the new
+      // clip's first texture applies; pin or retain it for the fade window.
+      const video = this._videoDisplay && this._videoDisplay.texture === texture
+        ? this._videoDisplay.source : null;
+      if (video) {
+        try { video.retainDisplay(texture); }
+        catch { return; }
+      } else {
+        const url = this._textureUrls.get(texture);
+        if (!url) return;
+        this._frameStore.replacePins("pose-fade", [url]);
+      }
+      const overlay = this._poseFadeSprite;
+      overlay.texture = texture;
+      overlay.x = this.sprite.x;
+      overlay.y = this.sprite.y;
+      overlay.scale.set(this.sprite.scale.x, this.sprite.scale.y);
+      overlay.alpha = 1;
+      overlay.visible = true;
+      this._poseFade = { texture, video, elapsed: 0 };
+    }
+
+    _advancePoseFade() {
+      const fade = this._poseFade;
+      if (!fade) return;
+      // The dissolve only means anything once the incoming frame is on
+      // screen beneath it. While the sprite still shows the outgoing frame
+      // the overlay is pixel-identical to what is under it, so the clock
+      // waits — otherwise a frame that finishes decoding after the configured
+      // duration surfaces as the hard cut the fade exists to hide.
+      if (this.sprite.texture === fade.texture) return;
+      fade.elapsed += Math.min(app.ticker.deltaMS, 100);
+      const t = Math.min(1, fade.elapsed / this._poseFadeMs);
+      this._poseFadeSprite.alpha = 1 - t * t * (3 - 2 * t);  // smoothstep fade-out
+      if (t >= 1) this._endPoseFade();
+    }
+
+    _endPoseFade() {
+      const fade = this._poseFade;
+      if (!fade) return;
+      this._poseFade = null;
+      const overlay = this._poseFadeSprite;
+      overlay.visible = false;
+      overlay.alpha = 1;
+      overlay.texture = PIXI.Texture.EMPTY;
+      this._frameStore.replacePins("pose-fade", []);
+      if (fade.video) {
+        try { fade.video.releaseDisplay(fade.texture); }
+        catch { /* the released clip may already be gone */ }
+      }
+    }
+
     _playTransition(frames, onDone) {
       this._transitionQueue = [...frames];
       this._frameStore.replacePins("transition-playing", frames.map(texture => this._textureUrls.get(texture)).filter(Boolean));
@@ -1120,6 +1237,9 @@
       this.postSpeechTimer = null;
       this.postSpeechHoldActive = false;
       this.deferredPresentationIntent = null;
+      // Only a completed entry can be played backwards from its last frame.
+      this.poseEntry = null;
+      this.reversing = null;
       this.labelToIds = {};
       this.nodesById = {};
       this.nodeDurations = {};
@@ -1219,8 +1339,10 @@
     }
 
     release(options = {}) {
-      const afterSpeech = options && options.presentation_handoff === "after_speech";
-      if (afterSpeech) {
+      // PresentationClaimSet only serializes the non-default handoff.
+      const handoff = options?.presentation_handoff ??
+        (options?.source === "character_presentation" ? "immediate" : null);
+      if (handoff === "after_speech") {
         // The speech state machine owns its one-second closed-mouth hold and
         // emotion-specific exit.  A presentation claim ending must not erase
         // that release animation; it only cancels an obsolete deferred pose.
@@ -1233,6 +1355,9 @@
         // If playback ended before a speaking performance was entered, there
         // is no historical hold to preserve.  Release the stale claim now.
       }
+      // Only a normal, renderer-local pose release can still reverse here.
+      // Speech completion runs through the post-speech timer instead.
+      if (handoff || this.speechActive || this.postSpeechHoldActive) this.poseEntry = null;
       this._clearPostSpeechTimer();
       this.deferredPresentationIntent = null;
       this.pendingExpression = null;
@@ -1244,7 +1369,7 @@
       this.transitionHoldActive = false;
       this.sprite.setSpeaking(false);
       this.sprite.clearHold();
-      if (this.rootNodeId) this._playNode(this.rootNodeId);
+      if (this.rootNodeId) this._releaseTo(this.rootNodeId);
       console.log("[SpriteForgeRuntime] released to root");
     }
 
@@ -1331,7 +1456,7 @@
             this.trigger(deferredIntent);
             return;
           }
-          if (releaseNodeId) this._playNode(releaseNodeId);
+          if (releaseNodeId) this._releaseTo(releaseNodeId);
           if (releaseNodeId && releaseNodeId !== this.rootNodeId) {
             this._schedulePostSpeechReleaseAdvance(releaseNodeId);
           }
@@ -1340,10 +1465,18 @@
     }
 
     onCycleComplete(label) {
+      if (this.reversing && label === this.reversing.label) {
+        const nodeId = this.reversing.nodeId;
+        this.reversing = null;
+        this._playNode(nodeId, { release: true });
+        return;
+      }
       if (label !== this._label(this.currentNodeId)) return;
+      if (this.poseEntry?.nodeId === this.currentNodeId) this.poseEntry.completed = true;
       if (!this.speechActive && this._has("transitionHoldLabels", label)) {
         this.transitionHoldActive = true;
         this.sprite.holdFrame(-1);
+        if (this.poseEntry) this._prefetchNodeNeighborhood(this.currentNodeId);
         return;
       }
       this._advanceNow();
@@ -1375,13 +1508,71 @@
       if (next) this._playNode(next);
     }
 
-    _playNode(nodeId) {
+    _playNode(nodeId, options) {
       if (!nodeId || !this.nodesById[nodeId]) return;
+      this.reversing = null;
+      // A routed exit ends the old pose even if its target is another performance node.
+      this.poseEntry = options?.release ? null : this._entryForNode(nodeId);
       this.currentNodeId = nodeId;
       this.transitionHoldActive = false;
       this.sprite.clearHold();
       const label = this._label(nodeId);
-      this.sprite.setEmotion(label);
+      // { release: true } marks the post-speech/release return to standing —
+      // the only hop allowed to cross-fade, and only where the graph has no
+      // authored release clip for it.
+      this.sprite.setEmotion(label, { release: options && options.release === true });
+      this._prefetchNodeNeighborhood(nodeId);
+    }
+
+    // The entry clip that brought her from standing into the current pose: a
+    // transition clip entered from a non-performance node. Another transition
+    // (for example thinking -> serious) or a return to standing forgets it.
+    _entryForNode(nodeId) {
+      if (this.cfg.reverseEntryOnRelease !== true || nodeId === this.rootNodeId) return null;
+      const to = this._label(nodeId);
+      const edges = this.graph.edges || [];
+      if (this._has("transitionHoldLabels", to)) {
+        // A direct trigger can bypass the graph and name a pose-to-pose clip.
+        const outsidePose = id => {
+          const label = this._label(id);
+          return label && !this._has("speakingReleaseLabels", label) && !this._has("transitionHoldLabels", label);
+        };
+        if (!outsidePose(this.currentNodeId) || !edges.some(e => e.to === nodeId && outsidePose(e.from))) return null;
+        return { nodeId, completed: false };
+      }
+      const entry = this.poseEntry;
+      if (!entry?.completed || !this._has("speakingReleaseLabels", to)) return null;
+      // Only automatic successors of this entry belong to its pose. A manual
+      // shortcut is not evidence that its destination shares the same pose.
+      return edges.some(e => e.from === entry.nodeId && e.to === nodeId && Number(e.prob) > 0) ? entry : null;
+    }
+
+    // Use the same eligibility test for warming and playback. An authored
+    // transition may have arrived since we planned the next clip.
+    _reverseForRelease(nodeId) {
+      if (!this.poseEntry?.completed || nodeId !== this.rootNodeId) return null;
+      if (this.sprite.hasTransitionFrames?.(this._label(this.currentNodeId), this._label(nodeId))) return null;
+      return this.sprite.reversedClipLabel?.(this._label(this.poseEntry.nodeId));
+    }
+
+    // Release hop. Returning to the root from a pose that was entered through a
+    // transition clip plays that clip backwards first (when enabled and no
+    // transition frames are registered for the pair); the remaining hop then
+    // uses the ordinary release cross-fade.
+    _releaseTo(nodeId) {
+      const label = this._reverseForRelease(nodeId);
+      if (!label) {
+        this._playNode(nodeId, { release: true });
+        return;
+      }
+      this.poseEntry = null;
+      // She is logically back at the root: speech during the reversal starts
+      // from standing, and any played node ends the reversal.
+      this.currentNodeId = nodeId;
+      this.transitionHoldActive = false;
+      this.sprite.clearHold();
+      this.reversing = { label, nodeId };
+      this.sprite.setEmotion(label, { release: true });
       this._prefetchNodeNeighborhood(nodeId);
     }
 
@@ -1436,8 +1627,11 @@
       // not evict the return pose. This lookup consumes no random decision.
       const label = this._label(nodeId);
       if (this._has("speakingReleaseLabels", label)) {
-        const release = this._label(this._postSpeechReleaseNode(label));
+        const releaseNodeId = this._postSpeechReleaseNode(label);
+        const release = this._label(releaseNodeId);
         if (release) next.add(release);
+        const reverse = this._reverseForRelease(releaseNodeId);
+        if (reverse) next.add(reverse);
       }
       // Reserve every possible first hop before spending the budget on one
       // branch's longer tail. The current window prepares the body on entry;
@@ -1563,7 +1757,7 @@
         if (this.speechActive || this.currentNodeId !== releaseNodeId) return;
         this.sprite.clearHold();
         const next = this._nextAutoNode(releaseNodeId);
-        this._playNode(next && next !== releaseNodeId ? next : this.rootNodeId);
+        this._playNode(next && next !== releaseNodeId ? next : this.rootNodeId, { release: true });
       }, durationMs);
     }
 

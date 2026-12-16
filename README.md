@@ -10,7 +10,7 @@
 <p>
   <a href="https://www.bilibili.com/video/BV1783G6hEYY/"><img src="https://img.shields.io/badge/demo-Bilibili-b94b43?labelColor=191a1d&amp;logo=bilibili&amp;logoColor=e8e2d4" alt="Bilibili demo"/></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/architecture-current-444449?labelColor=191a1d" alt="Current architecture"/></a>
-  <a href="./docs/alpha-0.17.1-alpha.1.md"><img src="https://img.shields.io/badge/version-0.17.1_Alpha_1_candidate-b94b43?labelColor=191a1d" alt="0.17.1 Alpha 1 candidate"/></a>
+  <a href="./docs/alpha-0.18.0-alpha.1.md"><img src="https://img.shields.io/badge/version-0.18_Alpha_1_candidate-b94b43?labelColor=191a1d" alt="0.18 Alpha 1 candidate"/></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-444449?labelColor=191a1d" alt="AGPL-3.0 license"/></a>
   <br/>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Windows-reference-444449?labelColor=191a1d" alt="Windows — reference platform"/></a>
@@ -51,7 +51,8 @@ the Host owns identity, state, permissions, persistence, and recovery.
 
 > [!IMPORTANT]
 > This repository contains buildable, runnable source. This branch targets
-> **0.17.1 Alpha 1 candidate**, not a published or self-contained desktop release.
+> **0.18 Alpha 1**, a source preview. The [Alpha guide](docs/alpha-0.18.0-alpha.1.md)
+> explains the Eidema dependency and the two optional memory settings.
 > Amadeus first-party code is open-source under the
 > [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE).
 > Third-party code and external assets retain their own terms.
@@ -140,7 +141,11 @@ automatically; choose an installation profile supported on your platform.
 
 [![Current Amadeus architecture: Host authority, Work Providers, Provider-scoped MCP/Skills, AUIP AppSessions, voice, and SpriteForge presentation](./assets/architecture-overview-crt.svg)](./assets/architecture-overview-crt.svg)
 
-The dashed **Memory & Persona Runtime** is a roadmap extension. Its two-way connection to Main Chat represents proposed context retrieval and updates; storage, memory formation, persona updates, and lifecycle mechanisms remain to be designed.
+The memory runtime uses the independent Eidema SDK. The Alpha integrates local
+memory storage, explicit recall and optional background formation with a review
+panel. The separately downloaded Jina ONNX Q4 weights use
+[CC-BY-NC-4.0](https://huggingface.co/jinaai/jina-embeddings-v5-text-nano-retrieval/blob/ac5d898c8d382b17167c33e5c8af644a3519b47d/README.md).
+Persona updates remain on the roadmap.
 
 Three separations are deliberate:
 
@@ -745,6 +750,44 @@ does not use the pure-local backend selector. No profile is an automatic fallbac
 after a DeepSeek failure. The main flow is unified on Cooperative; basic and
 professional remain available. See [Chat runtime and settings migration](docs/chat-runtime-convergence.md).
 
+### Optional Anthropic (Claude) Main Chat
+
+Main Chat can run on Claude through the native Anthropic Messages API. Select
+**Anthropic (Claude)** as the default model profile (`LLM_PROVIDER=anthropic`)
+and fill the **Anthropic (Claude)** model group, then restart the backend:
+
+- `ANTHROPIC_API_KEY`: your Anthropic API key. The ACP Claude preset uses the
+  same key, so it is entered once.
+- `ANTHROPIC_BASE_URL`: optional; leave it empty for the official endpoint, or
+  set a compatible gateway.
+- `ANTHROPIC_MODEL_NAME`: free text, default `claude-sonnet-5-5`. Only Claude
+  4.7-generation and later models are supported; older models reject the
+  request shape.
+- `ANTHROPIC_EFFORT`: `low` (default), `medium`, `high`, `xhigh` or `max`;
+  higher effort gives deeper replies at more latency and cost, and Claude more
+  often thinks before it speaks, which delays the first voice.
+
+Prompt caching of the system prompt (persona and coordination contract) is on
+by default; the per-turn frame, history included, is not cached. A repeated turn
+should report cache-read tokens as cached input tokens to a usage observer; see
+the configuration guide for the usage mapping.
+
+Main Chat asks Claude for JSON in its prompt only, so no extra configuration is
+needed. Claude receives text only: an attached image produces the standard
+"visual context unavailable" notice. See the
+[configuration guide](config/README.md#anthropic-claude-main-chat).
+
+If Claude refuses a request, the turn fails visibly with an error naming the
+refusal category, which is also written to the log. A turn that spends its whole
+reply budget thinking before it writes any text fails visibly the same way.
+Amadeus does not retry the request or switch to a fallback model.
+
+Claude serves Main Chat only; the auxiliary roles do not call it. Enter
+`DEEPSEEK_API_KEY` and set each auxiliary role's **Provider override** (or
+**Model connection**) to **DeepSeek**; see
+[auxiliary roles with Anthropic](config/README.md#auxiliary-roles-with-anthropic-main-chat)
+for how each role behaves without one.
+
 ### Optional remote model recommendations
 
 These are recommended profiles for the current APIs. They do not change the
@@ -754,6 +797,7 @@ failure:
 | Responsibility | Recommended profile | Current boundary |
 |---|---|---|
 | Main Chat API | DeepSeek Flash: `DEEPSEEK_BASE_URL=https://api.deepseek.com` and `DEEPSEEK_MODEL_NAME=deepseek-flash` | `deepseek-flash` is the recommended API model name; see the [official model-name guidance](https://api-docs.deepseek.com/quick_start/agent_integrations/). Existing explicit model settings are preserved. |
+| Main Chat API (Claude, optional) | Anthropic (Claude): `LLM_PROVIDER=anthropic` and `ANTHROPIC_MODEL_NAME=claude-sonnet-5-5` | Text-only: Settings and status show the connection as configured or active and report no image support; an attached image produces the "visual context unavailable" notice. Claude 4.7-generation and later models only. |
 | Remote speech synthesis | **Fish Audio S2.1**: `TTS_BACKEND=fish_audio`, `FISH_TTS_MODEL=s2.1-pro-free`; Kurisu voice: `FISH_TTS_REFERENCE_ID=b450b19370434173b121446057622e9b` | Bidirectional WebSocket streaming; locally committed sentence chunks use `text → flush`, with incremental audio output. Existing Chat sentence scheduling is preserved. |
 | Multimodal / Vision | Prefer `gemini-3.7-flash`; use `gemini-3.5-flash` as a more conservative compatibility profile | Host-owned visual context performs capture in-process, while image delivery still follows the Main Chat Provider. Independent Gemini Vision API routing is not implemented and does not imply restoring the retired Gemini Live sidecar. |
 | Work execution Provider | Pi for daily tasks; Codex App Server for complex coding | Desktop installation includes the pinned Pi runtime; [configure model credentials](docs/pi-rpc-provider.md). OpenClaw remains optional for explicit selection; Browser retains managed-page operations. |
@@ -842,8 +886,9 @@ host for Amadeus's web wallpaper. Windows opens the control panel by default
 change **Settings → General → Startup mode** to enter wallpaper directly.
 When enabled, managed wallpaper mode prepares Lively 2.2.1.0, mounts the scene,
 and restores the previous wallpaper on normal **Quit Amadeus**. `--no-wallpaper`
-opens an ordinary window. Missing Lively is installed through winget; source
-builds need .NET 8 SDK for the helper's first build. Input-surface and abnormal-exit
+opens an ordinary window. Missing Lively is installed through winget; the helper
+is a checked-in Python script run by the backend interpreter, so no build step or
+.NET SDK is needed. Input-surface and abnormal-exit
 limitations remain tracked in [#185](https://github.com/Code-Amadeus/Amadeus/issues/185). See the
 [Windows lifecycle and experiments](docs/windows_wallpaper_lifecycle.md).
 

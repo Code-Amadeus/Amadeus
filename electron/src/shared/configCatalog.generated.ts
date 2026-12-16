@@ -199,6 +199,34 @@ export const catalogGroups: CatalogGroup[] = [
     }
   },
   {
+    "id": "auip_interaction",
+    "title": {
+      "en-US": "AI application interaction",
+      "zh-CN": "AI 应用交互"
+    },
+    "description": {
+      "en-US": "Choose whether Amadeus joins AUIP applications from conversation. Creating, opening and manually using apps stays available.",
+      "zh-CN": "选择 Amadeus 是否从对话中参与 AUIP 应用。创建、打开和手动使用应用始终可用。"
+    },
+    "desktop": true,
+    "apply": "host",
+    "config": {
+      "AUIP_INTERACTION_ENABLED": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Let Amadeus interact with applications",
+          "zh-CN": "允许 Amadeus 与应用交互"
+        },
+        "description": {
+          "en-US": "When off, chat stops evaluating AUIP and Amadeus starts no new application sessions. If applications are already open, they keep working and chat can still direct them until the last one ends; turning it back on cancels the pending shutdown. Saved across restarts.",
+          "zh-CN": "关闭后，聊天不再评估 AUIP，Amadeus 也不再启动新的应用会话。若已有应用在运行，它们可继续使用，聊天仍可操作，直到最后一个结束；重新开启会取消待关闭状态。跨重启保存。"
+        },
+        "default": true,
+        "runtime_key": "auip_interaction_enabled"
+      }
+    }
+  },
+  {
     "id": "auip_artifact_style",
     "title": {
       "en-US": "Artifact appearance",
@@ -273,6 +301,45 @@ export const catalogGroups: CatalogGroup[] = [
           "en-US": "Local token cache path; the token itself is never shown in Settings.",
           "zh-CN": "本地令牌缓存路径；设置页面不会显示令牌本身。"
         }
+      }
+    }
+  },
+  {
+    "id": "memory",
+    "title": {
+      "en-US": "Memory",
+      "zh-CN": "记忆"
+    },
+    "description": {
+      "en-US": "Saved notes are stored on this device and can be managed in the Memory panel. Changes apply after restarting the backend.",
+      "zh-CN": "记忆笔记保存在本机，可在记忆面板手动管理。设置在后端重启后生效。"
+    },
+    "desktop": true,
+    "apply": "backend_restart",
+    "config": {
+      "AMADEUS_MEMORY_USE_ENABLED": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Let the character look up memories",
+          "zh-CN": "允许角色查阅记忆"
+        },
+        "description": {
+          "en-US": "Look up saved notes and eligible chat history when needed. A cloud character’s model provider may receive candidate excerpts for selection and the evidence used to reply.",
+          "zh-CN": "按需查阅已有笔记和获准的会话原话。使用云端角色时，候选摘录可能发给该角色的模型服务商进行筛选，入选依据也会发给服务商用于回答。"
+        },
+        "default": false
+      },
+      "AMADEUS_MEMORY_EXTRACTION_ENABLED": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Automatically build memories from new chats",
+          "zh-CN": "从新对话自动积累记忆"
+        },
+        "description": {
+          "en-US": "Index eligible new messages locally. With your DeepSeek API key configured, DeepSeek Flash at api.deepseek.com receives their text, speaker roles, and record times to suggest memories in the background. This can run even when character lookup is off.",
+          "zh-CN": "将获准的新消息纳入本地记忆索引。配置 DeepSeek API 密钥后，后台会发送这些消息的原文、说话者角色和记录时间给 DeepSeek Flash（api.deepseek.com）生成记忆建议。角色查阅关闭时，此项也可独立运行。"
+        },
+        "default": false
       }
     }
   },
@@ -461,6 +528,33 @@ export const catalogGroups: CatalogGroup[] = [
         },
         "example_active": true,
         "default": 1.5
+      },
+      "RENDER_POSE_FADE_MS": {
+        "type": "integer",
+        "title": {
+          "en-US": "Pose-release cross-fade",
+          "zh-CN": "姿势释放淡入淡出"
+        },
+        "min": 0,
+        "max": 2000,
+        "step": 50,
+        "description": {
+          "en-US": "0–2000 ms. Fades out the previous pose on release. Transition frames registered for that pair of poses play first. Set to 0 to disable the fade. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "姿势退场时淡出上一画面，范围 0–2000 毫秒。已为这对起止姿势登记的过渡帧优先播放。设为 0 可关闭淡化。重启后端并重新打开渲染画面后生效。"
+        },
+        "default": 200
+      },
+      "RENDER_POSE_RELEASE_REVERSE": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Reverse the entry clip on release",
+          "zh-CN": "退场时倒放进入片段"
+        },
+        "default": false,
+        "description": {
+          "en-US": "Experimental. Reverse a completed entry only when the return to standing lacks a dedicated transition. Uses static frames. The fade setting is independent. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "实验功能。仅在缺少专用退场动画、入场片段已播完时，用静态帧倒放回到站姿。淡化时长独立生效。重启后端并重新打开渲染画面后生效。"
+        }
       }
     },
     "apply": "backend_restart"
@@ -587,6 +681,73 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "随动画播放建立本地缓存，磁盘空间目标为 4 GiB。在支持的壁纸渲染设备上减少重复转码，重启后端后生效。"
         },
         "default": true
+      }
+    },
+    "apply": "backend_restart"
+  },
+  {
+    "id": "anthropic",
+    "title": {
+      "en-US": "Anthropic (Claude)",
+      "zh-CN": "Anthropic (Claude)"
+    },
+    "description": {
+      "en-US": "Native Anthropic Messages API for Main Chat. Supports Claude 4.7-generation and later models. The API key is shared with the ACP Claude preset.",
+      "zh-CN": "主聊天使用的原生 Anthropic Messages API。支持 Claude 4.7 代及之后的模型。API 密钥与 ACP Claude 预设共用。"
+    },
+    "desktop": true,
+    "config": {
+      "ANTHROPIC_API_KEY": {
+        "type": "string",
+        "title": {
+          "en-US": "API key",
+          "zh-CN": "API 密钥"
+        },
+        "secret": true,
+        "example_active": false
+      },
+      "ANTHROPIC_BASE_URL": {
+        "type": "url",
+        "title": {
+          "en-US": "Base URL",
+          "zh-CN": "基础 URL"
+        },
+        "description": {
+          "en-US": "Leave empty for the official Anthropic endpoint.",
+          "zh-CN": "留空则使用 Anthropic 官方端点。"
+        },
+        "default": "",
+        "schemes": [
+          "http",
+          "https"
+        ],
+        "allow_empty": true,
+        "example_active": false
+      },
+      "ANTHROPIC_MODEL_NAME": {
+        "type": "string",
+        "title": {
+          "en-US": "Model",
+          "zh-CN": "模型"
+        },
+        "default": "claude-sonnet-5-5",
+        "example_active": true
+      },
+      "ANTHROPIC_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Effort",
+          "zh-CN": "推理强度"
+        },
+        "default": "low",
+        "options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "example_active": true
       }
     },
     "apply": "backend_restart"
@@ -741,6 +902,10 @@ export const catalogGroups: CatalogGroup[] = [
         "title": {
           "en-US": "Role reply temperature",
           "zh-CN": "角色回复温度"
+        },
+        "description": {
+          "en-US": "Has no effect on the OpenAI and Anthropic providers, which send no sampling parameters.",
+          "zh-CN": "对 OpenAI 和 Anthropic provider 无效，它们不发送采样参数。"
         },
         "default": 0.7,
         "min": 0,
@@ -1108,6 +1273,53 @@ export const catalogGroups: CatalogGroup[] = [
             "ollama"
           ]
         }
+      },
+      "LOCAL_LLM_OLLAMA_THINK": {
+        "type": "enum",
+        "title": {
+          "en-US": "Ollama thinking",
+          "zh-CN": "Ollama 思考模式"
+        },
+        "description": {
+          "en-US": "Sent as think on Ollama chat requests. model_default leaves it to the model; thinking models such as Qwen3 think by default, which delays spoken replies.",
+          "zh-CN": "作为 think 随 Ollama 对话请求发送。model_default 由模型决定；Qwen3 等思考模型默认会思考，会延迟语音回复。"
+        },
+        "default": "model_default",
+        "options": [
+          "model_default",
+          "on",
+          "off"
+        ],
+        "example_active": false,
+        "visible_when": {
+          "LOCAL_LLM_TYPE": [
+            "ollama"
+          ]
+        }
+      },
+      "LOCAL_LLM_OLLAMA_CONTEXT": {
+        "type": "string",
+        "title": {
+          "en-US": "Ollama context size",
+          "zh-CN": "Ollama 上下文长度"
+        },
+        "description": {
+          "en-US": "Enter a positive integer for options.num_ctx or leave blank to use Ollama's default.",
+          "zh-CN": "填入正整数作为 options.num_ctx 发送，留空则使用 Ollama 的默认上下文长度。"
+        },
+        "default": "",
+        "trim": true,
+        "allow_empty": true,
+        "control": "number",
+        "min": 1,
+        "step": 1,
+        "example_active": false,
+        "example": "16384",
+        "visible_when": {
+          "LOCAL_LLM_TYPE": [
+            "ollama"
+          ]
+        }
       }
     },
     "apply": "backend_restart"
@@ -1154,6 +1366,28 @@ export const catalogGroups: CatalogGroup[] = [
         },
         "default": "gpt-5.4-mini",
         "example_active": true
+      },
+      "OPENAI_REASONING_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Reasoning effort",
+          "zh-CN": "推理强度"
+        },
+        "description": {
+          "en-US": "Sets reasoning_effort for OpenAI chat, planning and control requests that share this client. Explicit role profiles keep their own settings. Choose omit if your endpoint rejects this parameter.",
+          "zh-CN": "影响共用 OpenAI 客户端的主对话、任务规划和控制请求。独立角色配置保留各自的推理设置。若端点不支持 reasoning_effort，请选择 omit。"
+        },
+        "default": "low",
+        "options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "omit"
+        ],
+        "example_active": true
       }
     },
     "apply": "backend_restart"
@@ -1192,6 +1426,13 @@ export const catalogGroups: CatalogGroup[] = [
             "label": {
               "en-US": "OpenAI-compatible",
               "zh-CN": "OpenAI 兼容"
+            }
+          },
+          {
+            "value": "anthropic",
+            "label": {
+              "en-US": "Anthropic (Claude)",
+              "zh-CN": "Anthropic (Claude)"
             }
           },
           {
@@ -1240,33 +1481,6 @@ export const catalogGroups: CatalogGroup[] = [
         "example_active": true
       }
     }
-  },
-  {
-    "id": "acp_credentials",
-    "title": {
-      "en-US": "ACP credentials",
-      "zh-CN": "ACP 凭据"
-    },
-    "description": {
-      "en-US": "Credentials for explicitly configured ACP agents.",
-      "zh-CN": "供已明确配置的 ACP 代理使用的凭据。"
-    },
-    "desktop": true,
-    "config": {
-      "ANTHROPIC_API_KEY": {
-        "type": "string",
-        "title": {
-          "en-US": "Anthropic API key",
-          "zh-CN": "Anthropic API 密钥"
-        },
-        "secret": true,
-        "scope": "session",
-        "example_active": false
-      }
-    },
-    "section": "providers",
-    "order": 12,
-    "apply": "backend_restart"
   },
   {
     "id": "codex",

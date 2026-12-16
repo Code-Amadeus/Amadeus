@@ -31,6 +31,9 @@ interface CatalogSnapshot extends StartupSnapshot {
   secrets?: Record<string, { configured?: boolean }>
 }
 
+/** Remote model connection groups, in the order Settings lists them. */
+export const REMOTE_MODEL_CONNECTION_IDS = ['deepseek', 'openai', 'gemini', 'anthropic', 'bedrock'] as const
+
 /** Runtime readiness does not decide whether connection setup is discoverable. */
 export function buildRemoteModelConnectionCatalog(
   activeProvider: string, snapshot?: CatalogSnapshot | null,
@@ -38,7 +41,7 @@ export function buildRemoteModelConnectionCatalog(
   const activeConnections = new Set(({
     hybrid: ['bedrock'], hybrid2: ['deepseek'], hybrid3: ['openai'],
   } as Record<string, string[]>)[activeProvider] || [activeProvider])
-  return ['deepseek', 'openai', 'gemini', 'bedrock'].map(id => {
+  return REMOTE_MODEL_CONNECTION_IDS.map(id => {
     const group = catalogConfiguration(id, snapshot)
     const configured = group.fields.filter(field => field.type === 'secret').every(field => field.configured)
     const active = activeConnections.has(id)
