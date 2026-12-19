@@ -151,6 +151,58 @@ async def test_role_entry_proposal_does_not_authorize_launch(entry_host, failure
     assert context.host.adapter.calls == 0
 
 
+@pytest.mark.parametrize("source_action,relation", [
+    ("none", "subsumed"), ("engage", "subsumed"), ("launch", "independent"),
+])
+async def test_memory_lookup_waits_for_inactive_app_ownership(
+        entry_host, tmp_path, monkeypatch, source_action, relation):
+    from test_memory_direct_lookup import wire_memory
+
+    context, state, *_ = entry_host
+    monkeypatch.setattr("config.settings.AUIP_INTERACTION_ENABLED", True)
+    service = await wire_memory(context, tmp_path, monkeypatch, semantic=True)
+    lookup = AsyncMock(wraps=service.lookup_for_session)
+    monkeypatch.setattr(service, "lookup_for_session", lookup)
+    state.source_action, state.relation = source_action, relation
+    state.block = True
+    state.release.clear()
+    context.manager.work_planner = AsyncMock(side_effect=AssertionError("unexpected Work plan"))
+
+    async def role(messages, *, on_text=None):
+        frame = json.loads(messages[-1]["content"])
+        state.frames.append(frame)
+        if frame["source_kind"] != "user":
+            return "抹茶が好きなのね。"
+        raw = '確認するわ。[DELEGATE op=memory_lookup query="抹茶"]'
+        if on_text:
+            await on_text(raw)
+        return raw
+
+    context.manager.query = role
+    try:
+        await context.handler.send_text("我之前说过喜欢什么饮料？", session_id=context.session_id,
+            turn_id="recall")
+        try:
+            await asyncio.wait_for(state.queried.wait(), 3)
+            assert state.frames[0]["available_read_operations"] == ["memory_lookup"]
+            lookup.assert_not_awaited()
+        finally:
+            state.release.set()
+            await context.finish()
+        launches = [p for method, p in state.events if method == Method.AUIP_LAUNCH_REQUESTED]
+        if source_action == "none":
+            lookup.assert_awaited_once_with(context.session_id, "抹茶")
+            assert not launches
+            assert state.frames[-1]["current"]["memory_reference"]["entries"][0]["text"] == "私は抹茶が好きです。"
+            assert context.publications[-1]["text"] == "抹茶が好きなのね。"
+        else:
+            lookup.assert_not_awaited()
+            assert len(launches) == 1
+        context.manager.work_planner.assert_not_awaited()
+    finally:
+        await service.wait_closed()
+
+
 async def test_interaction_off_skips_entry_query_and_prompt_until_turned_back_on(
         entry_host, monkeypatch):
     from config import settings

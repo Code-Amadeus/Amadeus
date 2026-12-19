@@ -65,6 +65,12 @@ retains the admitted question source and bypasses Work/AUIP routing. The desktop
 explicit-memory action uses this request. A normal role-proposed `memory_lookup`
 continues to use the shared lookup pipeline with its regular evidence budget.
 
+When application interaction is enabled, idle AUIP discovery can run alongside
+the initial Chat request. The character can propose a lookup during discovery.
+The Host waits for the pending AUIP decision before reading memory. An app
+operation, including an independent launch, takes precedence over the lookup.
+Focused app and browser contexts do not offer the role this read operation.
+
 Scoped selection runs only when the bounded initial evidence pack omits originals
 for its payload budget, contains no saved-note group, and the accepted question has
 a known clock. It can use a bounded semantic reserve when an installed embedder

@@ -1161,9 +1161,11 @@ class CooperativeProviderLoop:
                       turn_history=None, auip_context=None, auip_entry=None,
                       role_reference="", memory_reference=None, hybrid_head_enabled=False,
                       history_guard=None, lookup_time=None, scoped_readback=False):
+        # Idle discovery runs alongside Chat. A focused app already has its own context.
         lookup_available = (event["source"] == "user" and self.memory_lookup is not None
             and self.memory_lookup_validate is not None and self.memory_lookup_delivery is not None
-            and auip_context is None and auip_entry is None and browser_context is None)
+            and auip_context is None and browser_context is None
+            and (auip_entry is None or not auip_entry.get("focused")))
         if event["source"] == "user":
             context = self.context_facts(self.bound_context_id)
             child_id = self.bound_context_id if context is not None else ""
@@ -1492,6 +1494,11 @@ class CooperativeProviderLoop:
         if (action is not None and auip_entry is not None
                 and not grounded_browser_open):
             decision = await auip_entry["pending"]
+            if (lookup_proposal and lookup_available and decision is not None
+                    and (decision.app_session_id or decision.action != "none")):
+                # A read is only for an idle turn. Leave both exclusive and
+                # independent app requests to ingress's existing no-action path.
+                return {"say":value["say"], "action":None}
             proposed_after_work = (self.work_proposals_only
                 and isinstance(action, dict) and action.get("op") in {"work", "report", "batch"}
                 and getattr(decision, "timing", "") == "after_work")
