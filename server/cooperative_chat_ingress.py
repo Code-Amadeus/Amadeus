@@ -84,6 +84,7 @@ from server.focus_policy import current_focus_modifier_audit
 from server.auip_control_decision import (
     AuipControlDecision,
     auip_decision_preserves_main_context,
+    is_planned_after_work_decision,
     render_auip_role_grounding,
 )
 from server.auip_runtime import runtime as auip_app_runtime
@@ -104,19 +105,6 @@ def prepared_auip_entry_scope(prepared):
         yield
     finally:
         _prepared_auip_entry.reset(token)
-
-
-def _is_planned_after_work_decision(decision) -> bool:
-    return bool(isinstance(decision, AuipControlDecision)
-        and decision.status == "ok" and decision.timing == "after_work"
-        and decision.action in {"engage", "launch"})
-
-
-def _is_independent_inactive_entry(decision) -> bool:
-    return bool(isinstance(decision, AuipControlDecision)
-        and decision.status == "ok" and not decision.app_session_id
-        and decision.timing == "now" and decision.work_relation == "independent"
-        and decision.action in {"launch", "prepare"})
 
 
 def _planned_after_work_context(decision) -> dict:
@@ -485,15 +473,16 @@ class CooperativeChatIngress:
                 # proposal makes its existing after-Work owner eligible.
                 require_live_turn()
                 decision = await auip_entry["work_followup"]()
+            route = self.loop.auip_entry_route(auip_entry, decision)
             if (receipt.get("state") == "work_plan_required"
-                    and _is_planned_after_work_decision(decision)):
+                    and is_planned_after_work_decision(decision)):
                 receipt["_host_auip_after_work_decision"] = decision
                 receipt["auip_context"] = _planned_after_work_context(decision)
                 receipt["_host_existing_after_work"] = lambda prior: auip_entry["dispatch"](
                     decision, prior, allow_independent_after_work=True)
                 await self._resolve_cooperative_receipt(
                     receipt, turn_id, admission, require_live_turn)
-            elif _is_independent_inactive_entry(decision):
+            elif route == "independent":
                 async def accepted_role_receipt():
                     return receipt
 
@@ -507,13 +496,9 @@ class CooperativeChatIngress:
                 completion.add_done_callback(self.loop._monitors.discard)
                 await asyncio.shield(completion)
             elif (receipt.get("state") == "auip_entry_required"
-                    or (receipt.get("state") == "no_action"
-                        and auip_entry["owns"](decision))):
+                    or (receipt.get("state") == "no_action" and route == "owned")):
                 await auip_entry["dispatch"](decision, receipt)
-            elif (receipt.get("state") == "no_action"
-                    and _is_planned_after_work_decision(decision)
-                    and self.loop.work_proposals_only
-                    and self.loop._effects is not None):
+            elif receipt.get("state") == "no_action" and route == "after_work":
                 await auip_entry["dispatch"](
                     decision, receipt, allow_independent_after_work=True)
             else:
@@ -1801,7 +1786,7 @@ class CooperativeChatManager:
                 # Unconfirmed/no-op decisions use the existing entry rejection
                 # path, which records and presents the refusal without routing
                 # an absent control or discarding an independent result.
-                if (_is_planned_after_work_decision(decision)
+                if (is_planned_after_work_decision(decision)
                         or not self._owns_focused_auip(decision)):
                     return await self._apply_inactive_auip_entry(
                         ingress, turn_id, text, admission, require_live_turn,
@@ -1950,7 +1935,7 @@ class CooperativeChatManager:
                 "auip_context":_auip_decision_context(decision),
             }, admission)
         targets, target_error = (), ""
-        owns_after_work = (_is_planned_after_work_decision(decision)
+        owns_after_work = (is_planned_after_work_decision(decision)
             and (allow_independent_after_work
                 or self._owns_inactive_auip_entry(decision)))
         if owns_after_work:
@@ -1992,7 +1977,7 @@ class CooperativeChatManager:
             target_error, *, allow_independent_after_work=False,
             independent_now=False):
         state = "auip_rejected"
-        planned_after_work = (_is_planned_after_work_decision(decision)
+        planned_after_work = (is_planned_after_work_decision(decision)
             and allow_independent_after_work)
         after_work = (getattr(decision, "timing", "") == "after_work"
             and (self._owns_inactive_auip_entry(decision) or planned_after_work))
@@ -2834,7 +2819,7 @@ class CooperativeChatManager:
 
         decision = receipt.get("_host_auip_after_work_decision")
         operations = plan.operations if isinstance(plan, CompoundControlPlan) else ()
-        if not _is_planned_after_work_decision(decision):
+        if not is_planned_after_work_decision(decision):
             return await self._reject_work_auip_batch(
                 ingress, turn_id, receipt, admission,
                 "planned_after_work_decision_invalid")

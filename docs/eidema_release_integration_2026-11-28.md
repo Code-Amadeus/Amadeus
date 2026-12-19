@@ -67,8 +67,11 @@ continues to use the shared lookup pipeline with its regular evidence budget.
 
 When application interaction is enabled, idle AUIP discovery can run alongside
 the initial Chat request. The character can propose a lookup during discovery.
-The Host waits for the pending AUIP decision before reading memory. An app
-operation, including an independent launch, takes precedence over the lookup.
+The Host waits for the pending AUIP decision before reading memory. Only an
+operation that Chat will route takes precedence, including an independent
+launch or a supported after-Work request. A failed decision or a newly focused
+app that the idle entry cannot control leaves the authorized lookup available.
+Ordinary conversation can still stream its first text and speech during discovery.
 Focused app and browser contexts do not offer the role this read operation.
 
 Scoped selection runs only when the bounded initial evidence pack omits originals

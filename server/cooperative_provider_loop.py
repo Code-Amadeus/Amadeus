@@ -43,6 +43,7 @@ from agent_host.browser_request_contract import (
 from agent_host.work_ledger_store import WorkLedgerConflict, WorkLedgerStore
 from core.session_manager import PROMPT_HISTORY_ROUNDS
 from config.memory import MEMORY_FINAL_VALIDITY_TIMEOUT_S
+from server.auip_control_decision import is_independent_inactive_entry, is_planned_after_work_decision
 from server.control_ledger import ControlLedgerConflict
 from server.reference_catalog import reference_goal_text
 from server.reference_deadline import await_until, deadline_now
@@ -1156,6 +1157,17 @@ class CooperativeProviderLoop:
         task.add_done_callback(self._monitors.discard)
         return await asyncio.shield(task)
 
+    def auip_entry_route(self, entry, decision) -> str | None:
+        """Which app path ingress will dispatch if the role takes no action."""
+        if is_independent_inactive_entry(decision):
+            return "independent"
+        if entry["owns"](decision):
+            return "owned"
+        if (self.work_proposals_only and self._effects is not None
+                and is_planned_after_work_decision(decision)):
+            return "after_work"
+        return None
+
     async def _decide(self, event, *, initial_destination=None,
                       browser_context=None, visual_context=None, on_text=None,
                       turn_history=None, auip_context=None, auip_entry=None,
@@ -1494,10 +1506,8 @@ class CooperativeProviderLoop:
         if (action is not None and auip_entry is not None
                 and not grounded_browser_open):
             decision = await auip_entry["pending"]
-            if (lookup_proposal and lookup_available and decision is not None
-                    and (decision.app_session_id or decision.action != "none")):
-                # A read is only for an idle turn. Leave both exclusive and
-                # independent app requests to ingress's existing no-action path.
+            if lookup_proposal and lookup_available and self.auip_entry_route(auip_entry, decision):
+                # Only an entry that ingress will actually dispatch displaces a read.
                 return {"say":value["say"], "action":None}
             proposed_after_work = (self.work_proposals_only
                 and isinstance(action, dict) and action.get("op") in {"work", "report", "batch"}
