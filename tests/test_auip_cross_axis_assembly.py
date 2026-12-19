@@ -68,7 +68,7 @@ def _register_file(
 
 
 def test_provider_delivery_launches_through_host_and_registers_one_app_session(
-    tmp_path: Path,
+    tmp_path: Path, auip_enabled,
 ) -> None:
     async def scenario() -> None:
         store = WorkLedgerStore(tmp_path / "ledger.sqlite3")
@@ -171,7 +171,7 @@ def test_provider_delivery_launches_through_host_and_registers_one_app_session(
 
 
 def test_deferred_launch_consumes_the_materialized_staged_auip_delivery(
-    tmp_path: Path,
+    tmp_path: Path, auip_enabled,
 ) -> None:
     async def scenario() -> None:
         store = WorkLedgerStore(tmp_path / "ledger.sqlite3")

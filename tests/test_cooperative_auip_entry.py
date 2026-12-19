@@ -20,7 +20,8 @@ from test_chat_role_delivery import streaming_role as streaming_role, role_loop
 
 
 @pytest.fixture
-def entry_host(pending_host, tmp_path, request):
+def entry_host(pending_host, tmp_path, request, monkeypatch):
+    monkeypatch.setattr("config.settings.AUIP_INTERACTION_ENABLED", True)
     context = pending_host
     state = SimpleNamespace(role_action={"op":"auip"}, target="2048", source_action="engage",
         relation="subsumed", events=[], frames=[], captures=[], queried=asyncio.Event(),
@@ -159,7 +160,6 @@ async def test_memory_lookup_waits_for_inactive_app_ownership(
     from test_memory_direct_lookup import wire_memory
 
     context, state, *_ = entry_host
-    monkeypatch.setattr("config.settings.AUIP_INTERACTION_ENABLED", True)
     service = await wire_memory(context, tmp_path, monkeypatch, semantic=True)
     lookup = AsyncMock(wraps=service.lookup_for_session)
     monkeypatch.setattr(service, "lookup_for_session", lookup)
@@ -224,8 +224,6 @@ async def test_only_an_entry_handled_by_ingress_displaces_lookup(
     from test_memory_explicit_lookup import proposed
 
     context, state, *_ = entry_host
-    monkeypatch.setattr("config.settings.AUIP_INTERACTION_ENABLED", True)
-
     # The turn entered without focus. The later capture can see a different app.
     def capture(*, active_required=False, **_kwargs):
         return None if active_required else decision
@@ -616,7 +614,7 @@ async def test_explicit_browser_url_does_not_wait_for_inactive_app_capture(
 
 
 @pytest.mark.parametrize("focused", [False, True])
-async def test_catalog_discovery_cannot_delay_the_role_request(streaming_role, monkeypatch, focused):
+async def test_catalog_discovery_cannot_delay_the_role_request(streaming_role, monkeypatch, focused, auip_enabled):
     import threading
     from server.cooperative_chat_ingress import CooperativeChatManager
     from server.handlers.chat_handler import ChatHandler

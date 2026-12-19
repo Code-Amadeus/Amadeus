@@ -93,7 +93,7 @@ def _self_attach(
 
 
 def test_approved_bundle_self_reports_but_only_user_choice_mints_a_ticket(
-    tmp_path: Path,
+    tmp_path: Path, auip_enabled,
 ) -> None:
     async def scenario() -> None:
         with WorkLedgerStore(tmp_path / "ledger.sqlite3") as store:
@@ -152,7 +152,7 @@ def test_approved_bundle_self_reports_but_only_user_choice_mints_a_ticket(
     asyncio.run(scenario())
 
 
-def test_denial_and_changed_bundle_never_create_an_app_session(tmp_path: Path) -> None:
+def test_denial_and_changed_bundle_never_create_an_app_session(tmp_path: Path, auip_enabled) -> None:
     async def scenario() -> None:
         with WorkLedgerStore(tmp_path / "ledger.sqlite3") as store:
             entry = _approved_bundle(store, tmp_path)

@@ -18,7 +18,7 @@ from test_cooperative_pending_turn import pending_host as pending_host
     ("first", "ambiguous", "missing", "finished", "replaced", "new_work", "uncertain")
     for hint in (True, False)] + [(selection, False) for selection in
     ("voice_confirm", "voice_discard", "superseded")])
-async def test_after_work_resolves_original_request_before_binding_operation(pending_host, tmp_path, selection, current_hint):
+async def test_after_work_resolves_original_request_before_binding_operation(pending_host, tmp_path, selection, current_hint, auip_enabled):
     context = pending_host
     items = [_seed_app(context.host.work, context.host.project, tmp_path / "scratch",
         title=name, turn_id="build-" + name, terminal=False) for name in ("Memo", "Timer")]
