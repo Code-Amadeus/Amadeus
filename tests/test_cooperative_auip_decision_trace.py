@@ -9,6 +9,8 @@ import pytest
 from server.auip_control_decision import AuipControlDecision
 from server.cooperative_chat_ingress import CooperativeChatManager
 
+pytestmark = pytest.mark.usefixtures("auip_enabled")
+
 
 class _Decider:
     def __init__(self, *, focused=None, inactive=None):

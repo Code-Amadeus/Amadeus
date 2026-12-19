@@ -121,6 +121,7 @@ def _launch_coordinator() -> tuple[AuipLaunchCoordinator, AsyncMock]:
 def test_off_with_no_active_session_takes_effect_at_once_and_on_restores(
     monkeypatch,
 ) -> None:
+    _on(monkeypatch)
     runtime = AuipRuntime()
     assert runtime.ai_interaction_in_effect() is True
     _off(monkeypatch)
@@ -511,10 +512,14 @@ def test_live_setting_is_strict(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
-def test_existing_installations_keep_interaction_on_by_default() -> None:
-    from config.catalog import application_policy, configuration_field
+@pytest.mark.parametrize("value, expected", [(None, False), ("true", True), ("false", False)])
+def test_interaction_defaults_off_and_honors_explicit_startup_choice(value, expected) -> None:
+    from config.catalog import application_policy, configuration_field, read_catalog_environment
+    from config.environment import EnvironmentReader
 
-    field = configuration_field("AUIP_INTERACTION_ENABLED")
-    assert field["default"] is True
+    key = "AUIP_INTERACTION_ENABLED"
+    env = EnvironmentReader({} if value is None else {key: value})
+    assert read_catalog_environment(env)[key] is expected
+    field = configuration_field(key)
     assert field["runtime_key"] == "auip_interaction_enabled"
-    assert application_policy("AUIP_INTERACTION_ENABLED") == "host"
+    assert application_policy(key) == "host"

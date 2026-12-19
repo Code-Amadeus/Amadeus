@@ -13,7 +13,7 @@ from test_cooperative_pending_turn import pending_host as pending_host
 
 
 @pytest.fixture
-def auip_host(pending_host):
+def auip_host(pending_host, auip_enabled):
     context = pending_host
     state = SimpleNamespace(action="read", turn_id="", fail="", events=[], systems=[],
         facts='game.ready=true\nscore=0', reply="盤面の準備ができていて、得点は0よ。")

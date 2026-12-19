@@ -15,6 +15,9 @@ from server.cooperative_chat_ingress import (
 )
 
 
+pytestmark = pytest.mark.usefixtures("auip_enabled")
+
+
 def entry_manager(context):
     manager = CooperativeChatManager.__new__(CooperativeChatManager)
     manager.auip_entry_context = context

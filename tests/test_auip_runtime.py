@@ -2184,7 +2184,7 @@ def test_full_public_surface_receipt_and_structured_board_share_the_prompt_budge
     assert "[/Current AUIP app experience]" in context
 
 
-def test_attach_ticket_is_single_use_and_expires_without_creating_a_session() -> None:
+def test_attach_ticket_is_single_use_and_expires_without_creating_a_session(auip_enabled) -> None:
     runtime = AuipRuntime()
     ticket = runtime.issue_attach_ticket(
         conversation_id="host-session",
@@ -2220,7 +2220,7 @@ def test_attach_ticket_is_single_use_and_expires_without_creating_a_session() ->
         assert error.code == "invalid_attach_ticket"
 
 
-def test_attach_ticket_binds_the_requested_initial_engagement_mode() -> None:
+def test_attach_ticket_binds_the_requested_initial_engagement_mode(auip_enabled) -> None:
     runtime = AuipRuntime()
     ticket = runtime.issue_attach_ticket(
         conversation_id="host-session",
@@ -2392,7 +2392,7 @@ def test_rejected_participant_action_returns_a_visible_host_outcome() -> None:
     )
 
 
-def test_completed_experience_can_close_its_owned_surface_without_resuming() -> None:
+def test_completed_experience_can_close_its_owned_surface_without_resuming(auip_enabled) -> None:
     runtime = AuipRuntime()
     ticket = runtime.issue_attach_ticket(
         conversation_id="completed-surface",

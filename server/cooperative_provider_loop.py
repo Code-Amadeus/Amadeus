@@ -43,6 +43,7 @@ from agent_host.browser_request_contract import (
 from agent_host.work_ledger_store import WorkLedgerConflict, WorkLedgerStore
 from core.session_manager import PROMPT_HISTORY_ROUNDS
 from config.memory import MEMORY_FINAL_VALIDITY_TIMEOUT_S
+from server.auip_control_decision import is_independent_inactive_entry, is_planned_after_work_decision
 from server.control_ledger import ControlLedgerConflict
 from server.reference_catalog import reference_goal_text
 from server.reference_deadline import await_until, deadline_now
@@ -1156,14 +1157,27 @@ class CooperativeProviderLoop:
         task.add_done_callback(self._monitors.discard)
         return await asyncio.shield(task)
 
+    def auip_entry_route(self, entry, decision) -> str | None:
+        """Which app path ingress will dispatch if the role takes no action."""
+        if is_independent_inactive_entry(decision):
+            return "independent"
+        if entry["owns"](decision):
+            return "owned"
+        if (self.work_proposals_only and self._effects is not None
+                and is_planned_after_work_decision(decision)):
+            return "after_work"
+        return None
+
     async def _decide(self, event, *, initial_destination=None,
                       browser_context=None, visual_context=None, on_text=None,
                       turn_history=None, auip_context=None, auip_entry=None,
                       role_reference="", memory_reference=None, hybrid_head_enabled=False,
                       history_guard=None, lookup_time=None, scoped_readback=False):
+        # Idle discovery runs alongside Chat. A focused app already has its own context.
         lookup_available = (event["source"] == "user" and self.memory_lookup is not None
             and self.memory_lookup_validate is not None and self.memory_lookup_delivery is not None
-            and auip_context is None and auip_entry is None and browser_context is None)
+            and auip_context is None and browser_context is None
+            and (auip_entry is None or not auip_entry.get("focused")))
         if event["source"] == "user":
             context = self.context_facts(self.bound_context_id)
             child_id = self.bound_context_id if context is not None else ""
@@ -1492,6 +1506,9 @@ class CooperativeProviderLoop:
         if (action is not None and auip_entry is not None
                 and not grounded_browser_open):
             decision = await auip_entry["pending"]
+            if lookup_proposal and lookup_available and self.auip_entry_route(auip_entry, decision):
+                # Only an entry that ingress will actually dispatch displaces a read.
+                return {"say":value["say"], "action":None}
             proposed_after_work = (self.work_proposals_only
                 and isinstance(action, dict) and action.get("op") in {"work", "report", "batch"}
                 and getattr(decision, "timing", "") == "after_work")

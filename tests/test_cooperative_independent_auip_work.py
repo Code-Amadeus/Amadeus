@@ -45,7 +45,7 @@ def published_sources(publisher, session_id):
 
 
 @pytest.fixture
-def composition(pending_host):
+def composition(pending_host, auip_enabled):
     context = pending_host
     state = SimpleNamespace(relation="independent", action="step", app_ok=True, work_expected=True,
         slow=False, app_started=asyncio.Event(), release_app=asyncio.Event(), frames=[])

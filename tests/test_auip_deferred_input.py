@@ -13,6 +13,8 @@ from server.protocol import Method
 from server.work_ledger_coordinator import WorkLedgerCoordinator
 from test_auip_launch import SESSION, _manifest, _register_file, _seed_app
 
+pytestmark = pytest.mark.usefixtures("auip_enabled")
+
 
 def _new_amendment(store, item, suffix):
     operation, attempt = store.create_operation_attempt(

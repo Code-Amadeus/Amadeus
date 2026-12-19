@@ -156,7 +156,7 @@ def test_inactive_result_entry_retains_profile_without_inventing_a_source(result
 
 
 @pytest.mark.parametrize("same_work", [True, False])
-def test_work_result_entry_uses_existing_launch_close_receipt_and_preview(tmp_path, same_work):
+def test_work_result_entry_uses_existing_launch_close_receipt_and_preview(tmp_path, same_work, auip_enabled):
     async def run():
         events = []
 

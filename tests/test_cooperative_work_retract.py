@@ -19,7 +19,7 @@ from test_cooperative_provider_loop import loop_host as loop_host
 
 @pytest.mark.parametrize("state", ["active", "terminal", "unknown_target"])
 @pytest.mark.parametrize("app_action", ["none", "read", "step"])
-async def test_work_retract_preserves_artifact_and_independent_application(pending_host, state, app_action):
+async def test_work_retract_preserves_artifact_and_independent_application(pending_host, state, app_action, auip_enabled):
     context=pending_host
     runtime, registered=_runtime(conversation_id=context.session_id)
     sid=registered['app_session_id']

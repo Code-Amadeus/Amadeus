@@ -55,7 +55,7 @@ async def test_existing_ingress_reads_later_saved_observer_and_revised_history(p
         for row in ingress.loop.history) == 1
 
 
-async def test_auip_role_and_work_planner_share_one_frozen_public_dialogue(pending_host):
+async def test_auip_role_and_work_planner_share_one_frozen_public_dialogue(pending_host, auip_enabled):
     from server.work_planner import RuntimeWorkPlanner
 
     context = pending_host
