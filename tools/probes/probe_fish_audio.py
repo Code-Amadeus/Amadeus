@@ -52,6 +52,7 @@ async def probe(args: argparse.Namespace) -> dict:
                 await asyncio.sleep(args.gap)
             text_times.append(time.perf_counter() - started)
             stream = runtime.infer_stream(text=text, ref_audio_path="")
+            input_complete = index + 1 == len(args.chunk)
             try:
                 while True:
                     item = await asyncio.to_thread(next, stream, None)
@@ -61,7 +62,6 @@ async def probe(args: argparse.Namespace) -> dict:
                     yield TTSAudioChunk(sample_rate, audio, text)
             finally:
                 await asyncio.to_thread(stream.close)
-        input_complete = True
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
