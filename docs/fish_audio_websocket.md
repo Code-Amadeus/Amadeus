@@ -83,6 +83,12 @@ WebSocket session per supplied local sentence/phrase, with flushing enabled.
 In this mode `--gap` is a delay after the preceding synthesis finishes; it is a
 serial adapter probe, not the concurrent Chat scheduler. In the default duplex
 mode it is the delay between source chunks in a single session.
+
+With `--sentence-sessions`, `audio_before_input_complete` is true if the probe
+still has another sentence to submit when the first audio arrives. A single
+sentence gives `false`. Several can give `true` even if each connection returns
+audio only after `stop`.
+
 `estimated_immediate_playback_first_sound_seconds` adds the leading waveform
 offset to immediate playback of arriving chunks. The signal threshold is
 10 ms RMS at -40 dBFS. This estimate excludes device latency; it is not a
