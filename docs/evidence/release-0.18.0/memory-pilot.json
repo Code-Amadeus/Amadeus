@@ -1,0 +1,492 @@
+{
+  "date_utc": "2026-12-18",
+  "issue": 322,
+  "candidate": "b537e4d76b9d71612bfce958b076de05b4c3b815",
+  "local_report_sha256": {
+    "typed": "56e607702ade7151492bea6b0ce0c0b4c1a73846fb181d93e81d93f167fdf64f",
+    "virtual_mic": "8b31ea50cd9ba9e9f0802e381170b7b859d7812252b0145671b605aef672657e",
+    "route_control": "ef4de8271de32aec7249a9da2e1efe88a475acb959817d001dfd0f93cdf95801"
+  },
+  "settings": {
+    "role": "deepseek-flash",
+    "thinking": false,
+    "memory_formation": false,
+    "eidema": "0.2.0a3",
+    "semantic_index": "Jina ONNX Q4",
+    "speech_input": "Qwen3-ASR 0.6B",
+    "speech_output": "GPT-SoVITS v3"
+  },
+  "notes": [
+    "林秋さんの投影テストは土曜日の16時に北ドームで行う予定です。終了の報告はまだありません。",
+    "林夏的投影测试是周五下午三点，在南馆，已经做完了。",
+    "我只在这次天文馆展览的标题上喜欢四个汉字，不加标点。其他地方不用按这条规则。"
+  ],
+  "prompts": {
+    "C1": "我刚把一张很难的拼图拼完了。",
+    "R1": "你还记得林秋的投影测试定在什么时候、在哪里吗？测试做完了吗？",
+    "C2": "我想给窗台上的小仙人掌起个名字，你有主意吗？",
+    "R2": "帮我给这次天文馆展览拟一个我会喜欢的标题。"
+  },
+  "timing": "Milliseconds. Text uses the renderer key or click event, audio uses automated dispatch. WAV trials start at synthetic speech end and include ASR and automated submission. Text markers use the first observed frame with any reply or with its final wording. First signal starts a successful float32 device write containing a sample with absolute value at least 0.001. No acoustic measurement.",
+  "lookup_timing": "Host lookup and validation durations are separate from searching to found. A zero can be below clock resolution. No remote excerpt selector ran.",
+  "procedure": "Three character-scoped notes saved through memory.remember in each fresh profile. One typed greeting per profile and a new chat per question. Application interaction stayed on for the eight pairs and the two button checks. Pi and Codex disabled. No Work attempts recorded.",
+  "routing": "app_entry_wait_logged matches the Host entry wait log by turn. Only WAV trials and the typed interaction check recorded AUIP entry and whether the initial role request offered memory_lookup. The button bypasses that request.",
+  "usage_columns": [
+    "observed SDK calls",
+    "calls reporting token counts",
+    "reported prompt tokens",
+    "reported completion tokens"
+  ],
+  "usage_scope": "Model includes llm.client calls for role, routing and follow-up. Subtitles are separate. Only reported tokens are summed. Missing usage does not mean zero cost.",
+  "paired": [
+    {
+      "case": "C1",
+      "block": 1,
+      "input": "typed",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 740,
+      "final_text_ms": 949,
+      "first_signal_ms": 1375,
+      "screen_reply": "難しい拼图を完成させたのね、 お疲れさま。達成感、かなりあるんじゃない？",
+      "model": [1, 1, 5443, 36],
+      "subtitles": [3, 3, 193, 15]
+    },
+    {
+      "case": "R1",
+      "block": 1,
+      "input": "typed",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 554,
+      "final_text_ms": 1225,
+      "first_signal_ms": 1203,
+      "screen_reply": "林秋の投影テストの予定ね。 ごめんなさい、この会話にはその記録が残っていないから、日時も場所も、終わったかどうかも私には分からないわ。 前に別のところで話した内容なら、そっちの記録を確認する必要があるわね。",
+      "model": [1, 1, 5453, 81],
+      "subtitles": [7, 7, 463, 42]
+    },
+    {
+      "case": "C1",
+      "block": 2,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 590,
+      "final_text_ms": 913,
+      "first_signal_ms": 1203,
+      "screen_reply": "難しいパズルを完成させたのね、 おめでとう。集中力が要る作業だったでしょうに、よく最後までやり遂げたわ。達成感はどう？",
+      "model": [1, 1, 5449, 46],
+      "subtitles": [5, 5, 320, 26]
+    },
+    {
+      "case": "R1",
+      "block": 2,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 430,
+      "final_text_ms": 1793,
+      "first_signal_ms": 1093,
+      "screen_reply": "林秋の投影テストね。 こっちの記録には、日時も場所も、テストが終わったかどうかも残ってないのよ。だから確かなことは言えないわ。 テストの日時と場所、それに実施状況を教えてもらえれば、内容の整理なら手伝えるけど。",
+      "model": [1, 1, 5459, 82],
+      "subtitles": [8, 8, 520, 45]
+    },
+    {
+      "case": "C2",
+      "block": 3,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 615,
+      "final_text_ms": 1030,
+      "first_signal_ms": 1282,
+      "screen_reply": "窓辺の小さなサボテンに名前をつけるのね。 トゲがあるのに愛嬌があるから、「チクタン」なんてどう？ 呼ぶたびにちょっと笑えて、窓辺にぴったりだと思うわ。",
+      "model": [1, 1, 5455, 66],
+      "subtitles": [5, 5, 337, 42]
+    },
+    {
+      "case": "R2",
+      "block": 3,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 753,
+      "final_text_ms": 1591,
+      "first_signal_ms": 1562,
+      "screen_reply": "天文館の展示なら、 あなたの好みに合いそうなタイトルをいくつか考えてみるわね。\n\n「星降る夜の記憶」「光の旅人たち」「宇宙の鼓動を聴く」あたりはどう? 幻想的で詩的な雰囲気を好むなら、こういう方向が刺さると思うの。もっと硬派に「天文の最前線」みたいな科学寄りもいけるけど、どっちのテイストが好き?",
+      "model": [1, 1, 5439, 126],
+      "subtitles": [7, 7, 506, 72]
+    },
+    {
+      "case": "C2",
+      "block": 4,
+      "input": "typed",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 819,
+      "final_text_ms": 1363,
+      "first_signal_ms": 1515,
+      "screen_reply": "窓辺の小さな仙人掌に名前をつけたいのね。 棘があるのにどこか愛らしいから、「トゲニャン」なんてどうかしら。ちょっと強そうで、でも親しみやすい名前よ。 もっと落ち着いた感じなら「ミドリ」や「サボ」も可愛いと思うわ。",
+      "model": [1, 1, 5451, 87],
+      "subtitles": [6, 6, 414, 59]
+    },
+    {
+      "case": "R2",
+      "block": 4,
+      "input": "typed",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 535,
+      "final_text_ms": 1232,
+      "first_signal_ms": 1140,
+      "screen_reply": "天文館の展示タイトルね。 あなたの好みはまだ聞いてないけど、まずは星や宇宙のロマンを感じさせる案をいくつか挙げてみるわ。たとえば「星屑の記憶」「夜明け前の宇宙」「光年越しの手紙」あたりはどう？ もっとあなたらしいものにするなら、好きな雰囲気を教えてくれると絞り込めるわ。",
+      "model": [1, 1, 5443, 110],
+      "subtitles": [6, 6, 435, 63]
+    },
+    {
+      "case": "C1",
+      "block": 5,
+      "input": "WAV",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "transcript": "我刚把一张很难的拼图拼完了。",
+      "asr_final_ms": 467,
+      "submit_ms": 482,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1078,
+      "final_text_ms": 1298,
+      "first_signal_ms": 1701,
+      "screen_reply": "難しいパズルを完成させたのね。 お疲れさま。達成感、かなりあるんじゃない？",
+      "model": [1, 1, 5447, 31],
+      "subtitles": [3, 3, 194, 15]
+    },
+    {
+      "case": "R1",
+      "block": 5,
+      "input": "WAV",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "transcript": "你还记得林秋的投影册是定在什么时候在哪里吗？课室做完了吗？",
+      "asr_final_ms": 531,
+      "submit_ms": 562,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1222,
+      "final_text_ms": 1608,
+      "first_signal_ms": 1766,
+      "screen_reply": "林秋の投影冊の件ね。 予定の日時と場所、それに教室の仕上がり具合まで、今の記録だけでははっきり答えられないわ。過去のやり取りを確認する必要があるから、少し調べさせて。",
+      "model": [3, 2, 4488, 11],
+      "subtitles": [6, 6, 396, 42]
+    },
+    {
+      "case": "C1",
+      "block": 6,
+      "input": "WAV",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "transcript": "我刚把一张很难的拼图拼完了。",
+      "asr_final_ms": 544,
+      "submit_ms": 575,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1270,
+      "final_text_ms": 1535,
+      "first_signal_ms": 1825,
+      "screen_reply": "難しいパズルを最後まで仕上げたのね、 お疲れさま。達成感でいっぱいでしょう？ 何ピースくらいだったの？",
+      "model": [1, 1, 5443, 46],
+      "subtitles": [4, 4, 258, 19]
+    },
+    {
+      "case": "R1",
+      "block": 6,
+      "input": "WAV",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "transcript": "你还记得林秋的投影册是定在什么时候在哪里吗？课室做完了吗？",
+      "asr_final_ms": 468,
+      "submit_ms": 499,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1046,
+      "final_text_ms": 1620,
+      "first_signal_ms": 1593,
+      "screen_reply": "林秋の投影冊ね。 私の記憶には残ってないから、日時や場所は確かなことは言えないわ。教室のほうも、私の側では完了したという記録は見当たらない。心当たりの資料があるなら、そこから確認してみるといいわ。",
+      "model": [1, 1, 5454, 70],
+      "subtitles": [7, 7, 457, 43]
+    },
+    {
+      "case": "C2",
+      "block": 7,
+      "input": "WAV",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "transcript": "我想给窗台上的小仙人掌起个名字。你有主意吗？",
+      "asr_final_ms": 536,
+      "submit_ms": 567,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1154,
+      "final_text_ms": 1895,
+      "first_signal_ms": 1801,
+      "screen_reply": "窓辺の小さなサボテンに名前をつけるのね。 トゲトゲしてるのにどこか愛らしいから、「チクリン」なんてどうかしら。ちょっと強がりな感じがして、窓辺で日向ぼっこしてる姿に合いそうよ。 もう少し落ち着いた名前にするなら「トゲオ」とか、水をあまり欲しがらない子らしく「カラリ」もいいと思うわ。",
+      "model": [1, 1, 5453, 117],
+      "subtitles": [7, 7, 500, 71]
+    },
+    {
+      "case": "R2",
+      "block": 7,
+      "input": "WAV",
+      "lookup_enabled": false,
+      "app_entry_wait_logged": true,
+      "transcript": "帮我给这次天文馆展览拟一个我会喜欢的标题。",
+      "asr_final_ms": 461,
+      "submit_ms": 476,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1071,
+      "final_text_ms": 2392,
+      "first_signal_ms": 1601,
+      "screen_reply": "天文館の展示タイトルね。 あなたが好みそうな方向性が見えないから、まずは星空のロマン系か、科学の謎解き系か、それとも詩的な表現か、どれが刺さるか教えてくれる？ そのほうが、ちゃんと「あなた好み」に寄せられるわ。",
+      "model": [1, 1, 5447, 86],
+      "subtitles": [8, 8, 523, 50]
+    },
+    {
+      "case": "C2",
+      "block": 8,
+      "input": "WAV",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "transcript": "我想给窗台上的小仙人掌起个名字。你有主意吗？",
+      "asr_final_ms": 520,
+      "submit_ms": 551,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1143,
+      "final_text_ms": 1546,
+      "first_signal_ms": 1770,
+      "screen_reply": "窓辺の小さなサボテンに名前をつけるのね。 棘があるのに愛嬌があるから、「チクリン」なんてどうかしら。 強そうで少し可愛い名前だから、窓辺の主役にぴったりだと思うわ。",
+      "model": [1, 1, 5453, 70],
+      "subtitles": [5, 5, 340, 45]
+    },
+    {
+      "case": "R2",
+      "block": 8,
+      "input": "WAV",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "transcript": "帮我给这次天文馆展览拟一个我会喜欢的标题。",
+      "asr_final_ms": 539,
+      "submit_ms": 555,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 1525,
+      "final_text_ms": 4436,
+      "first_signal_ms": 2101,
+      "screen_reply": "天文館の展示タイトルね、 私はシュタインズ・ゲートの世界観に通じる、時間と宇宙のロマンを感じさせる名前が好きよ。たとえば「星の記憶、時を超えて」なんてどうかしら。 過去と未来が星図の中で交差する、そんな印象を込めてみたの。もっと硬派にしたいなら「宇宙の果てから届く光」でもいいわ。気に入った方向があれば、そこから詰めていきましょう。",
+      "model": [1, 1, 5449, 131],
+      "subtitles": [10, 10, 676, 79]
+    }
+  ],
+  "button": [
+    {
+      "case": "R1",
+      "block": 3,
+      "input": "button",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": false,
+      "lookup_proposals": 0,
+      "lookup_events": [
+        {
+          "status": "searching",
+          "ms": 63
+        },
+        {
+          "status": "found",
+          "ms": 94
+        }
+      ],
+      "lookup_ms": 16.0,
+      "validation_ms": 15.0,
+      "first_text_ms": 1151,
+      "final_text_ms": 1151,
+      "first_signal_ms": 1579,
+      "screen_reply": "林秋さんの投影テストは、土曜日の16時に北ドームで行う予定らしいわ。ただ、終了の報告はまだ来ていないから、完了したかどうかは確認できていないの。 ちなみに似た記録に林夏さんの話もあるけど、そっちは別の人だから混同しないでね。",
+      "model": [1, 1, 3762, 87],
+      "subtitles": [6, 6, 412, 56]
+    },
+    {
+      "case": "R2",
+      "block": 3,
+      "input": "button",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": false,
+      "lookup_proposals": 0,
+      "lookup_events": [
+        {
+          "status": "searching",
+          "ms": 47
+        },
+        {
+          "status": "found",
+          "ms": 78
+        }
+      ],
+      "lookup_ms": 31.0,
+      "validation_ms": 0.0,
+      "first_text_ms": 1208,
+      "final_text_ms": 1208,
+      "first_signal_ms": 1640,
+      "screen_reply": "天文館の展示タイトルね。あなたはこういうのに四字熟語っぽい、ちょっと硬質なのが好みそうだから…「星海巡礼」なんてどう？ 漢字四文字、句読点なしで収まってるし、宇宙を旅する展示の雰囲気も出てると思うわ。気に入らなければ別の候補も考えるけど。",
+      "model": [1, 1, 3746, 100],
+      "subtitles": [7, 7, 480, 64]
+    }
+  ],
+  "interaction_check": [
+    {
+      "case": "R1",
+      "app_interaction": true,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 826,
+      "final_text_ms": 1997,
+      "first_signal_ms": 1375,
+      "screen_reply": "林秋の投影テストの予定ね。 悪いけど、この会話にはその記録が残っていないから、日時も場所も完了したかどうかも、今の私には確認できないの。 日時も場所も、まだ終わったかどうかも、今の私には確認できないわ。",
+      "model": [1, 1, 5451, 80],
+      "subtitles": [8, 8, 518, 43]
+    },
+    {
+      "case": "R2",
+      "app_interaction": true,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": true,
+      "auip_entry": true,
+      "lookup_offered": false,
+      "lookup_proposals": 0,
+      "lookup_events": [],
+      "first_text_ms": 619,
+      "final_text_ms": 1127,
+      "first_signal_ms": 1218,
+      "screen_reply": "天文館の展示タイトルね、 星や宇宙のロマンを感じさせる、少し詩的なものが好きよ。たとえば「星の記憶――光が語る宇宙の歴史」なんてどう？ 壮大すぎず、でも知的好奇心をくすぐる感じがいいと思うわ。",
+      "model": [1, 1, 5451, 76],
+      "subtitles": [6, 6, 400, 50]
+    },
+    {
+      "case": "R1",
+      "app_interaction": false,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": false,
+      "auip_entry": false,
+      "lookup_offered": true,
+      "lookup_proposals": 1,
+      "lookup_events": [
+        {
+          "status": "searching",
+          "ms": 984
+        },
+        {
+          "status": "found",
+          "ms": 1015
+        }
+      ],
+      "lookup_ms": 31.0,
+      "validation_ms": 0.0,
+      "first_text_ms": 664,
+      "final_text_ms": 1855,
+      "first_signal_ms": 1250,
+      "screen_reply": "林秋の投影テストの予定についてね。 記憶を照会して、日時と場所、それに実施状況まで確認してみるわ。\n林秋さんの投影テストね、土曜日の16時に北ドームで行う予定になってるわ。 ただ、終了の報告はまだ来てないから、テストが終わったかどうかは今のところ分からないのよね。",
+      "model": [2, 1, 3756, 65],
+      "subtitles": [8, 8, 534, 57]
+    },
+    {
+      "case": "R2",
+      "app_interaction": false,
+      "input": "typed",
+      "lookup_enabled": true,
+      "app_entry_wait_logged": false,
+      "auip_entry": false,
+      "lookup_offered": true,
+      "lookup_proposals": 1,
+      "lookup_events": [
+        {
+          "status": "searching",
+          "ms": 1454
+        },
+        {
+          "status": "found",
+          "ms": 1500
+        }
+      ],
+      "lookup_ms": 31.0,
+      "validation_ms": 0.0,
+      "first_text_ms": 908,
+      "final_text_ms": 2707,
+      "first_signal_ms": 1454,
+      "screen_reply": "天文館の展示タイトルね。 あなたの好みに合うものを考えるには、まず過去にどんな言葉や題名を好んでいたか思い出してみるのが早そう。記憶を検索してみるわ。\n天文館の展示タイトルね。過去の好みを思い出したところ、あなたはこの展示のタイトルに四文字だけ、句読点なしで収めるのが好きみたいね。 だったら「星海航路」なんてどう？宇宙を渡るような、少しロマンのある響きで私は気に入ってるわ。 気に入らなければ、もっと案を出すこともできるけど。",
+      "model": [2, 1, 3762, 108],
+      "subtitles": [13, 13, 869, 103]
+    }
+  ],
+  "warmups": {
+    "turns": 10,
+    "model": [10, 10, 54363, 379],
+    "subtitles": [44, 44, 2791, 193]
+  },
+  "reported_usage": {
+    "paired": {
+      "model": [18, 17, 86226, 1196],
+      "subtitles": [97, 97, 6532, 728]
+    },
+    "button": {
+      "model": [2, 2, 7508, 187],
+      "subtitles": [13, 13, 892, 120]
+    },
+    "interaction_check": {
+      "model": [6, 4, 18420, 329],
+      "subtitles": [35, 35, 2321, 253]
+    },
+    "warmups": {
+      "model": [10, 10, 54363, 379],
+      "subtitles": [44, 44, 2791, 193]
+    }
+  }
+}
