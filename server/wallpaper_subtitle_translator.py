@@ -19,12 +19,14 @@ from typing import Any
 import aiohttp
 
 from config import settings
+from config.catalog import configuration_field, option_values
 from server import presentation_runtime
 
 logger = logging.getLogger(__name__)
 
 _CLIENTS: dict[tuple[str, str], Any] = {}
 _CLIENTS_LOCK = Lock()
+_REASONING_EFFORTS = option_values(configuration_field("OPENAI_REASONING_EFFORT"))
 
 _SYSTEM_PROMPT = (
     "Translate Japanese assistant speech into concise, natural {language} "
@@ -203,7 +205,9 @@ async def _translate_openai_compatible(text: str, config: SubtitleTranslatorConf
     }
     if config.provider == "openai":
         kwargs["max_completion_tokens"] = config.max_tokens
-        kwargs["reasoning_effort"] = "low"
+        effort = settings.AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT.strip().lower()
+        if effort in _REASONING_EFFORTS and effort != "omit":
+            kwargs["reasoning_effort"] = effort
     else:
         kwargs["temperature"] = 0.1
         kwargs["max_tokens"] = config.max_tokens
