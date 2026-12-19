@@ -87,7 +87,7 @@ async def test_cold_subtitles_leave_audio_runnable_and_share_one_concurrent_clie
             assert request["timeout"] == 3 and request["stream"] is False
             if provider == "openai":
                 assert request["max_completion_tokens"] == 80
-                assert request["reasoning_effort"] == "low"
+                assert "reasoning_effort" not in request
             else:
                 assert "reasoning_effort" not in request
                 assert request["temperature"] == 0.1
@@ -192,7 +192,8 @@ async def test_pending_request_keeps_its_language_snapshot(monkeypatch):
 
 
 @pytest.mark.parametrize("effort,expected", [
-    (None, "low"), ("", "low"), ("invalid", "low"), ("low", "low"),
+    (None, None), ("", None), ("   ", None), ("invalid", None),
+    ("low", "low"), (" LOW ", "low"),
     ("none", "none"), ("omit", None), ("minimal", "minimal"),
     ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), (" OMIT ", None),
 ])

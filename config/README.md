@@ -493,9 +493,12 @@ providers use the dedicated OpenAI-compatible `HYBRID_LOCAL_LLM_URL` and
 For Wallpaper and Chat subtitles using the `openai` provider, set
 `AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT` in the environment or project
 `.env` independently of Main Chat. This environment-only override accepts
-`none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `omit`. Missing, blank
-or invalid values use `low`. `none` sends `reasoning_effort="none"` and `omit`
-leaves the field out. Restart the backend after editing `.env`.
+`none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `omit`.
+If the variable is unset, blank or invalid, subtitle requests now omit
+`reasoning_effort` by default. Set `low` to restore the previous behavior.
+`omit` leaves the decision to the endpoint and does not guarantee that
+reasoning is disabled. `none` sends `reasoning_effort="none"`.
+Restart the backend after editing `.env`.
 The `deepseek` and `gemini` providers ignore this override.
 
 The shared OpenAI chat client uses `OPENAI_REASONING_EFFORT` (default `low`)
