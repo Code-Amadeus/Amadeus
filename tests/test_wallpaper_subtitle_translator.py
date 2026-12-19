@@ -8,12 +8,16 @@ import httpx
 import openai
 import pytest
 
+from config.catalog import read_catalog_value
+from config.environment import EnvironmentReader
 from server import wallpaper_subtitle_translator as translator
+
+_EFFORT_KEY = "AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT"
 
 
 @pytest.fixture(autouse=True)
 def isolated_clients(monkeypatch):
-    monkeypatch.delenv("AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT", raising=False)
+    monkeypatch.setattr(translator.settings, _EFFORT_KEY, read_catalog_value(EnvironmentReader({}), _EFFORT_KEY))
     monkeypatch.setattr(translator, "_CLIENTS", {})
     monkeypatch.setattr(translator.settings, "DEEPSEEK_API_KEY", "synthetic-key")
     monkeypatch.setattr(translator.settings, "OPENAI_API_KEY", "synthetic-key")
@@ -30,7 +34,7 @@ def config(provider):
 @pytest.mark.parametrize("provider", ["deepseek", "openai"])
 async def test_cold_subtitles_leave_audio_runnable_and_share_one_concurrent_client(monkeypatch, provider):
     if provider == "deepseek":
-        monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT", "high")
+        monkeypatch.setattr(translator.settings, _EFFORT_KEY, "high")
     loop = asyncio.get_running_loop()
     loop_thread = threading.get_ident()
     initializing = asyncio.Event()
@@ -130,7 +134,7 @@ async def test_selected_language_reaches_each_provider_and_accepts_its_output(
         monkeypatch, provider, language, label, raw, expected):
     requests = []
     monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_PROVIDER", provider)
-    monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT", "high")
+    monkeypatch.setattr(translator.settings, _EFFORT_KEY, "high")
     monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_MAX_TOKENS", "180")
     monkeypatch.setattr(translator.presentation_runtime, "_subtitle_translation_language", language)
 
@@ -201,7 +205,7 @@ async def test_subtitle_reasoning_effort_is_independent_of_chat(monkeypatch, eff
     monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_PROVIDER", "openai")
     monkeypatch.setattr(translator.settings, "OPENAI_REASONING_EFFORT", "high")
     if effort is not None:
-        monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT", effort)
+        monkeypatch.setattr(translator.settings, _EFFORT_KEY, effort)
     request = {}
 
     def create(**kwargs):

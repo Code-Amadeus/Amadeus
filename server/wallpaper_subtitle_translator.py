@@ -205,7 +205,7 @@ async def _translate_openai_compatible(text: str, config: SubtitleTranslatorConf
     }
     if config.provider == "openai":
         kwargs["max_completion_tokens"] = config.max_tokens
-        effort = os.environ.get("AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT", "").strip().lower()
+        effort = settings.AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT.strip().lower()
         if effort in _REASONING_EFFORTS and effort != "omit":
             kwargs["reasoning_effort"] = effort
     else:

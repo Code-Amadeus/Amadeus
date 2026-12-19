@@ -498,7 +498,7 @@ If the variable is unset, blank or invalid, subtitle requests now omit
 `reasoning_effort` by default. Set `low` to restore the previous behavior.
 `omit` leaves the decision to the endpoint and does not guarantee that
 reasoning is disabled. `none` sends `reasoning_effort="none"`.
-Restart the backend after editing `.env`.
+The backend reads this setting at startup. Restart it after editing `.env`.
 The `deepseek` and `gemini` providers ignore this override.
 
 The shared OpenAI chat client uses `OPENAI_REASONING_EFFORT` (default `low`)
@@ -537,7 +537,7 @@ These are not pending mechanical migrations:
 | `server/handlers/system_handler.py` | Browser/VN role provider and model overrides | Existing status projections distinguish explicit overrides from inherited values. Their empty-value semantics are retained; the ratchet does not mechanically replace these reads. |
 | `server/app.py` | `AMADEUS_ALLOW_MAIN_VOICE_DURING_VN` | The existing voice-route callback checks this override while deciding whether main voice may run during a VN session. |
 | `server/vn_tts_bridge.py`, `tts/utterance_scheduler.py` | dispatch, queue and utterance limits | Existing bridge/scheduler owners resolve their timing and grouping controls. Changing when they are read requires a separate behavior review. |
-| `server/wallpaper_subtitle_translator.py` | translation timeout, token budget and OpenAI subtitle reasoning effort | The translator resolves request overrides alongside the subtitle provider and model for each translation. |
+| `server/wallpaper_subtitle_translator.py` | translation timeout and token budget | The translator resolves these limits alongside the subtitle provider and model for each translation. |
 
 The inventory also retains startup reads in `server/visual_runtime.py` and
 `server/chat_translation_runtime.py`. These initialize component-owned mutable

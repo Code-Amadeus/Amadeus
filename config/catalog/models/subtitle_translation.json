@@ -1,0 +1,27 @@
+{
+  "id": "subtitle_translation",
+  "title": {
+    "en-US": "Subtitle translation",
+    "zh-CN": "字幕翻译"
+  },
+  "description": {
+    "en-US": "Translation settings for Chat and Wallpaper subtitles.",
+    "zh-CN": "聊天和壁纸字幕的翻译设置。"
+  },
+  "desktop": false,
+  "apply": "backend_restart",
+  "config": {
+    "AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT": {
+      "type": "string",
+      "title": {
+        "en-US": "Subtitle reasoning effort",
+        "zh-CN": "字幕翻译推理强度"
+      },
+      "description": {
+        "en-US": "Uses the choices from OPENAI_REASONING_EFFORT independently of Main Chat. Blank or unsupported values omit the parameter.",
+        "zh-CN": "可选值与 OPENAI_REASONING_EFFORT 相同，独立于主对话设置。留空或填入无效值时省略该参数。"
+      },
+      "default": "omit"
+    }
+  }
+}
