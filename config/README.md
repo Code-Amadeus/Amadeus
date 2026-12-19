@@ -490,6 +490,17 @@ pure-local compatibility profiles with type-specific fields. The `hybrid*`
 providers use the dedicated OpenAI-compatible `HYBRID_LOCAL_LLM_URL` and
 `HYBRID_LOCAL_LLM_MODEL`; they never branch on `LOCAL_LLM_TYPE`.
 
+For Wallpaper and Chat subtitles using the `openai` provider, set
+`AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT` in the environment or project
+`.env` independently of Main Chat. This environment-only override accepts
+`none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `omit`.
+If the variable is unset, blank or invalid, subtitle requests now omit
+`reasoning_effort` by default. Set `low` to restore the previous behavior.
+`omit` leaves the decision to the endpoint and does not guarantee that
+reasoning is disabled. `none` sends `reasoning_effort="none"`.
+The backend reads this setting at startup. Restart it after editing `.env`.
+The `deepseek` and `gemini` providers ignore this override.
+
 The shared OpenAI chat client uses `OPENAI_REASONING_EFFORT` (default `low`)
 for chat, planning and structured control, including a planner model override.
 Choose `omit` to leave the parameter out. Explicit role request profiles keep
@@ -526,7 +537,7 @@ These are not pending mechanical migrations:
 | `server/handlers/system_handler.py` | Browser/VN role provider and model overrides | Existing status projections distinguish explicit overrides from inherited values. Their empty-value semantics are retained; the ratchet does not mechanically replace these reads. |
 | `server/app.py` | `AMADEUS_ALLOW_MAIN_VOICE_DURING_VN` | The existing voice-route callback checks this override while deciding whether main voice may run during a VN session. |
 | `server/vn_tts_bridge.py`, `tts/utterance_scheduler.py` | dispatch, queue and utterance limits | Existing bridge/scheduler owners resolve their timing and grouping controls. Changing when they are read requires a separate behavior review. |
-| `server/wallpaper_subtitle_translator.py` | translation timeout and token budget | Each translator resolves its own request limits at construction. |
+| `server/wallpaper_subtitle_translator.py` | translation timeout and token budget | The translator resolves these limits alongside the subtitle provider and model for each translation. |
 
 The inventory also retains startup reads in `server/visual_runtime.py` and
 `server/chat_translation_runtime.py`. These initialize component-owned mutable
