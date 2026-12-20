@@ -314,8 +314,6 @@ class CanvasActionRouter:
             "permission_request_id": request_id,
             "project_id": str(data.get("project_id") or data.get("projectId") or ""),
             "work_item_id": work_item_id,
-            "run_id": str(data.get("run_id") or data.get("runId") or ""),
-            "session_id": str(data.get("session_id") or data.get("sessionId") or ""),
             "surface": str(data.get("surface") or ""),
             "attempt_id": attempt_id,
             "revision": revision,

@@ -160,17 +160,52 @@ def test_grant_usage_and_retirement_preserve_original_decision(tmp_path):
     asyncio.run(run())
 
 
+
 def test_canvas_router_preserves_work_scope_decision_and_cooperative_identity():
     async def run():
         resolver = AsyncMock(return_value={"ok": True})
-        router = CanvasActionRouter(cooperative_permission_action=resolver)
+        work_action = AsyncMock(return_value={"ok": True})
+        router = CanvasActionRouter(
+            cooperative_permission_action=resolver,
+            work_action=work_action,
+        )
+
+        # Cooperative permissions must preserve their exact run identity.
         for decision in ("allow_work", "revoke_work"):
-            result = await router.route({"target": "permission", "action": decision,
-                "owner_kind": "cooperative_run", "permission_request_id": "host-id",
-                "session_id": "session", "run_id": "run", "provider_request_id": "native-id"})
+            result = await router.route({
+                "target": "permission",
+                "action": decision,
+                "owner_kind": "cooperative_run",
+                "permission_request_id": "host-id",
+                "session_id": "session",
+                "run_id": "run",
+                "provider_request_id": "native-id",
+            })
             assert result["ok"] is True, result
             assert resolver.await_args.args[0]["decision"] == decision
+
+        # Work permissions must not inherit unrelated Provider identity.
+        result = await router.route({
+            "target": "permission",
+            "action": "allow_once",
+            "owner_kind": "work_attempt",
+            "permission_request_id": "work-permission",
+            "work_item_id": "work-item",
+            "attempt_id": "work-attempt",
+            "revision": "revision-1",
+            "run_id": "run-from-provider",
+            "session_id": "session-from-provider",
+        })
+
+        assert result["ok"] is True, result
+        payload = work_action.await_args.args[0]
+        assert payload["work_item_id"] == "work-item"
+        assert payload["attempt_id"] == "work-attempt"
+        assert "run_id" not in payload
+        assert "session_id" not in payload
+
     asyncio.run(run())
+
 
 
 def test_automatic_work_resolution_is_durable_and_does_not_create_an_exact_grant(tmp_path):
