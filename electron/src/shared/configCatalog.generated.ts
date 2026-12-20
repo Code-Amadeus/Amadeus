@@ -221,7 +221,7 @@ export const catalogGroups: CatalogGroup[] = [
           "en-US": "When off, chat stops evaluating AUIP and Amadeus starts no new application sessions. If applications are already open, they keep working and chat can still direct them until the last one ends; turning it back on cancels the pending shutdown. Saved across restarts.",
           "zh-CN": "关闭后，聊天不再评估 AUIP，Amadeus 也不再启动新的应用会话。若已有应用在运行，它们可继续使用，聊天仍可操作，直到最后一个结束；重新开启会取消待关闭状态。跨重启保存。"
         },
-        "default": true,
+        "default": false,
         "runtime_key": "auip_interaction_enabled"
       }
     }

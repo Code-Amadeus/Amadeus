@@ -4,13 +4,13 @@ from dataclasses import replace
 import json
 import logging
 import threading
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from core import session_manager as sm
 from core.chat_history_projection import project_role_history
+from server.auip_control_decision import AuipControlDecision
 from server.cooperative_chat_ingress import _shared_role_history
 from server.cooperative_delivery import CooperativeHostDelivery
 from server.memory_service import HostMemoryService, MemoryRequestError
@@ -710,7 +710,7 @@ async def test_real_role_feed_publishes_once_before_dispatch_await_and_stops_aft
 
 
 @pytest.mark.parametrize("missing", [None, "memory_lookup", "memory_lookup_validate", "memory_lookup_delivery", "all"])
-@pytest.mark.parametrize("context", ["ordinary", "browser", "auip", "auip_entry"])
+@pytest.mark.parametrize("context", ["ordinary", "browser", "auip", "idle_entry", "unavailable_entry", "focused_entry"])
 async def test_host_read_capability_declaration_and_action_admission_share_boundary(missing, context):
     captured = []
     proposed_action = False
@@ -727,13 +727,13 @@ async def test_host_read_capability_declaration_and_action_admission_share_bound
         kwargs["browser_context"] = {"state":"active"}
     elif context == "auip":
         kwargs["auip_context"] = {"app_session_id":"app", "action":"read", "timing":"now"}
-    elif context == "auip_entry":
+    elif context in {"idle_entry", "unavailable_entry", "focused_entry"}:
         pending = asyncio.get_running_loop().create_future()
-        pending.set_result(SimpleNamespace(status="unavailable", action="", timing="now"))
+        pending.set_result(None if context == "idle_entry" else AuipControlDecision(status="unavailable"))
         kwargs["auip_entry"] = {"prompt":"App entry context", "release":asyncio.Event(),
-            "pending":pending, "owns":lambda _decision:False}
+            "pending":pending, "owns":lambda _decision:False, "focused":context == "focused_entry"}
     event = {"source":"user", "text":"current question", "turn_id":"one"}
-    available = missing is None and context == "ordinary"
+    available = missing is None and context in {"ordinary", "idle_entry", "unavailable_entry"}
     try:
         await loop._decide(event, **kwargs)
         frame = json.loads(captured[0][1]["content"])

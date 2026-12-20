@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from config import settings
 from server.auip_app_connection import (
     APP_METHODS,
@@ -22,6 +24,8 @@ from server.auip_runtime import AuipRuntime
 from server.event_bus import bus
 from server.handlers.auip_handler import AuipHandler
 from server.protocol import Method
+
+pytestmark = pytest.mark.usefixtures("auip_enabled")
 
 
 def _manifest() -> dict:
@@ -1163,4 +1167,5 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
+    settings.AUIP_INTERACTION_ENABLED = True
     _main()
