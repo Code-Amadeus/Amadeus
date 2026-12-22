@@ -318,6 +318,16 @@ class CanvasActionRouter:
             "attempt_id": attempt_id,
             "revision": revision,
         }
+        for field, aliases in (
+            ("run_id", ("run_id", "runId")),
+            ("session_id", ("session_id", "sessionId")),
+        ):
+            supplied = next(
+                (str(data.get(name) or "").strip() for name in aliases if data.get(name)),
+                "",
+            )
+            if supplied:
+                payload[field] = supplied
         if normalized == "review_file":
             payload["relative_path"] = str(data.get("relative_path") or "")
         result = self._work_action(payload)
