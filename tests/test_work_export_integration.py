@@ -343,14 +343,19 @@ def test_empty_provider_artifacts_still_create_diff_permission_and_exact_export(
 
             bus.on(Method.CHAT_WORK_NOTE, capture_terminal_note)
             try:
-                resolved = await handler.route_action(
+                resolved = await CanvasActionRouter(
+                    work_action=handler.route_action
+                ).route(
                     {
                         "target": "permission",
                         "action": "allow_once",
+                        "owner_kind": "work_attempt",
                         "permission_request_id": permissions[0].request_id,
                         "work_item_id": item.work_item_id,
                         "attempt_id": attempt.attempt_id,
                         "revision": current_revision,
+                        # The Work task has a Provider run, but the desktop export
+                        # permission is Host-owned and must not inherit that run ID.
                         # Authority-bearing renderer paths are intentionally ignored.
                         "source_path": str(root / "attacker.py"),
                         "target_path": str(root / "attacker-target.py"),

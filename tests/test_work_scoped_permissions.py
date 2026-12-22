@@ -160,17 +160,52 @@ def test_grant_usage_and_retirement_preserve_original_decision(tmp_path):
     asyncio.run(run())
 
 
+
 def test_canvas_router_preserves_work_scope_decision_and_cooperative_identity():
     async def run():
         resolver = AsyncMock(return_value={"ok": True})
-        router = CanvasActionRouter(cooperative_permission_action=resolver)
+        work_action = AsyncMock(return_value={"ok": True})
+        router = CanvasActionRouter(
+            cooperative_permission_action=resolver,
+            work_action=work_action,
+        )
+
+        # Cooperative permissions must preserve their exact run identity.
         for decision in ("allow_work", "revoke_work"):
-            result = await router.route({"target": "permission", "action": decision,
-                "owner_kind": "cooperative_run", "permission_request_id": "host-id",
-                "session_id": "session", "run_id": "run", "provider_request_id": "native-id"})
+            result = await router.route({
+                "target": "permission",
+                "action": decision,
+                "owner_kind": "cooperative_run",
+                "permission_request_id": "host-id",
+                "session_id": "session",
+                "run_id": "run",
+                "provider_request_id": "native-id",
+            })
             assert result["ok"] is True, result
             assert resolver.await_args.args[0]["decision"] == decision
+
+        # Explicit Work identity fields must be preserved for conflict validation.
+        result = await router.route({
+            "target": "permission",
+            "action": "allow_once",
+            "owner_kind": "work_attempt",
+            "permission_request_id": "work-permission",
+            "work_item_id": "work-item",
+            "attempt_id": "work-attempt",
+            "revision": "revision-1",
+            "run_id": "run-from-provider",
+            "session_id": "session-from-provider",
+        })
+
+        assert result["ok"] is True, result
+        payload = work_action.await_args.args[0]
+        assert payload["work_item_id"] == "work-item"
+        assert payload["attempt_id"] == "work-attempt"
+        assert payload["run_id"] == "run-from-provider"
+        assert payload["session_id"] == "session-from-provider"
+
     asyncio.run(run())
+
 
 
 def test_automatic_work_resolution_is_durable_and_does_not_create_an_exact_grant(tmp_path):
@@ -256,4 +291,86 @@ def test_work_grant_dispatch_failure_expires_user_authorization_without_retry(tm
         finally:
             coordinator.close()
             store.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("identity_field", "conflicting_value"),
+    [
+        ("run_id", "different-run"),
+        ("session_id", "different-session"),
+    ],
+)
+def test_canvas_router_rejects_conflicting_provider_identity(
+    tmp_path, identity_field, conflicting_value
+):
+    async def run():
+        store, coordinator, _, permission = await _pending(tmp_path)
+        provider_permission = AsyncMock(return_value={"accepted": True})
+        handler = WorkLedgerHandler(
+            coordinator,
+            provider_permission=provider_permission,
+        )
+        router = CanvasActionRouter(work_action=handler.route_action)
+
+        try:
+            payload = {
+                "target": "permission",
+                "action": "allow_work",
+                "owner_kind": "work_attempt",
+                "permission_request_id": permission.request_id,
+                "work_item_id": permission.work_item_id,
+                "attempt_id": permission.attempt_id,
+                "revision": coordinator.snapshot()["revision"],
+                identity_field: conflicting_value,
+            }
+
+            result = await router.route(payload)
+
+            assert result["ok"] is False, result
+            assert provider_permission.await_count == 0
+
+            stored = store.get_permission_request(permission.request_id)
+            assert stored.status == "pending"
+            assert coordinator.snapshot()["activePermissionGrants"] == []
+        finally:
+            coordinator.close()
+            store.close()
+
+    asyncio.run(run())
+
+
+def test_canvas_router_allows_valid_provider_permission_and_dispatches_recorded_run(tmp_path):
+    async def run():
+        store, coordinator, _, permission = await _pending(tmp_path)
+        provider_permission = AsyncMock(return_value={"accepted": True})
+        handler = WorkLedgerHandler(
+            coordinator,
+            provider_permission=provider_permission,
+        )
+        router = CanvasActionRouter(work_action=handler.route_action)
+
+        try:
+            payload = _action(coordinator, permission, "allow_work")
+            payload["owner_kind"] = "work_attempt"
+
+            result = await router.route(payload)
+
+            assert result["ok"] is True, result
+            assert provider_permission.await_count == 1
+
+            dispatched_run_id = provider_permission.await_args.args[0]
+            response = provider_permission.await_args.args[1]
+
+            assert dispatched_run_id == "run-scope"
+            assert response.allow is True
+            assert response.scope == "work"
+
+            stored = store.get_permission_request(permission.request_id)
+            assert stored.metadata["grant_status"] == "active"
+            assert coordinator.snapshot()["activePermissionGrants"]
+        finally:
+            coordinator.close()
+            store.close()
+
     asyncio.run(run())

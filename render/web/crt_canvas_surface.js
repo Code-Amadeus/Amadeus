@@ -4606,12 +4606,14 @@
             run_id: request.runId,
             provider_request_id: request.providerRequestId,
           }
-          : workItemActionPayload({
+          : {
             owner_kind: request.ownerKind,
             permission_request_id: request.id,
-            work_item_id: request.workItemId || String(state.workContext && state.workContext.workItemId || ""),
-            attempt_id: request.attemptId || String(state.workContext && state.workContext.attemptId || ""),
-          });
+            project_id: String((state.workContext || {}).projectId || ""),
+            work_item_id: String(request.workItemId || ""),
+            attempt_id: String(request.attemptId || ""),
+            revision: String((state.taskDock || {}).revision || ""),
+          };
         if (reviewing) actionPayload.relative_path = String(button.getAttribute("data-export-relative-path") || "");
         await postCanvasAction("permission", action, actionPayload);
         if (revoking) {

@@ -314,12 +314,20 @@ class CanvasActionRouter:
             "permission_request_id": request_id,
             "project_id": str(data.get("project_id") or data.get("projectId") or ""),
             "work_item_id": work_item_id,
-            "run_id": str(data.get("run_id") or data.get("runId") or ""),
-            "session_id": str(data.get("session_id") or data.get("sessionId") or ""),
             "surface": str(data.get("surface") or ""),
             "attempt_id": attempt_id,
             "revision": revision,
         }
+        for field, aliases in (
+            ("run_id", ("run_id", "runId")),
+            ("session_id", ("session_id", "sessionId")),
+        ):
+            supplied = next(
+                (str(data.get(name) or "").strip() for name in aliases if data.get(name)),
+                "",
+            )
+            if supplied:
+                payload[field] = supplied
         if normalized == "review_file":
             payload["relative_path"] = str(data.get("relative_path") or "")
         result = self._work_action(payload)
