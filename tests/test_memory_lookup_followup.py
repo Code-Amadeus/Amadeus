@@ -263,6 +263,38 @@ async def test_automatic_followup_skips_an_oversized_first_group_and_rechecks_re
         await host.close()
 
 
+async def test_first_ranked_original_does_not_split_a_deferred_pair(pending_host, tmp_path, monkeypatch):
+    ctx = pending_host
+    host = await wire(ctx, tmp_path, monkeypatch)
+    # Either source can rank first. Each fits alone, but only the supplemental
+    # budget can carry the identity and the first-person statement together.
+    identity = "lantern: I am the keeper. " + "甲" * 235
+    fact = "lantern: I returned the key. " + "乙" * 235
+    packets = []
+
+    async def role(messages, **_):
+        frame = read_frame(messages)
+        if "sources" in frame:
+            ids = {row["text"]: row["id"] for row in frame["sources"]}
+            return json.dumps({"groups": [[ids[identity], ids[fact]]]})
+        current = frame["current"]
+        packets.append(([row["text"] for row in current["memory_reference"]["records"]],
+                        current["additional_lookup_remaining"]))
+        return FINAL
+
+    ctx.manager.query = role
+    try:
+        sessions.create_session("earlier", activate=False)
+        add("earlier", "identity", identity)
+        add("earlier", "fact", fact)
+        await indexed(host, ctx.session_id, MATCH, (identity, fact))
+        await send(ctx, direct=True, question=MATCH)
+        assert packets == [([identity, fact], 0)]
+        assert [event["text"] for event in ctx.publications] == [FINAL]
+    finally:
+        await host.close()
+
+
 @pytest.mark.parametrize("case", ["deferred", "withdraw", "new_query"])
 async def test_unresolved_attribution_is_local_to_selection(pending_host, tmp_path, monkeypatch, case):
     ctx = pending_host
