@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -147,6 +148,18 @@ def test_build_uses_only_reviewed_commit_and_reproduces_bytes(tmp_path: Path, mo
         assert archive.read("eidema/__init__.py") == committed_python
         assert "eidema/ignored.py" not in archive.namelist()
         assert "eidema/untracked.py" not in archive.namelist()
+
+
+def test_bundled_lookup_pack_supports_the_host_readback_contract() -> None:
+    # A development SDK on PYTHONPATH must not hide a stale vendored wheel.
+    wheel = ROOT / BUNDLE / check_bundle()["artifact"]["filename"]
+    subprocess.run([sys.executable, "-I", "-c", """
+import sys
+sys.path.insert(0, sys.argv[1])
+from eidema import LookupPack
+empty = LookupPack(groups=(), records=(), current=None)
+assert empty.compact is False and empty.deferred_group == ()
+""", str(wheel)], check=True)
 
 
 def test_committed_bundle_is_self_contained_and_carried_by_source_archive(tmp_path: Path) -> None:

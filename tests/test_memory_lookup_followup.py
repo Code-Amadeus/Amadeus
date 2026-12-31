@@ -181,6 +181,167 @@ async def test_semantic_followup_shares_the_budget_and_keeps_actual_first_reads(
         await host.close()
 
 
+@pytest.mark.parametrize("joint", [True, False])
+async def test_followup_can_only_release_an_independent_original(pending_host, tmp_path, monkeypatch, joint):
+    ctx = pending_host
+    host = await wire(ctx, tmp_path, monkeypatch)
+    # The pair fits at 1,024. Adding the harbor record exceeds 1,536
+    # unless the first record is released.
+    identity = "lantern: I am the keeper. " + "甲" * 175
+    fact = "lantern: I returned the key. " + "乙" * 175
+    other = "lantern: unrelated. " + "丙" * 585
+    extra = "harbor: the key was found. " + "丁" * 340
+    packets = []
+
+    async def role(messages, **_):
+        frame = read_frame(messages)
+        if "sources" in frame:
+            ids = {row["text"]: row["id"] for row in frame["sources"]}
+            pair = [ids[identity], ids[fact]]
+            return json.dumps({"groups": [pair] if joint else [[ref] for ref in pair]})
+        packet = frame["current"]["memory_reference"]
+        packets.append([row["text"] for row in packet["records"]])
+        if len(packets) == 1:
+            release = packet["groups"][0]["group_id"]
+            return FIRST_DRAFT + f'[DELEGATE op=memory_lookup query="harbor" release_group="{release}"]'
+        return FINAL
+
+    ctx.manager.query = role
+    try:
+        sessions.create_session("earlier", activate=False)
+        for key, body in enumerate((identity, fact, other, extra)):
+            add("earlier", f"original-{key}", body)
+        await indexed(host, ctx.session_id, MATCH, (identity, fact, other))
+        await indexed(host, ctx.session_id, "harbor", (extra,))
+        await send(ctx, direct=True, question=MATCH)
+        assert packets == ([[identity, fact]] if joint else [[identity, fact], [fact, extra]])
+        assert [event["text"] for event in ctx.publications] == [FIRST_DRAFT if joint else FINAL]
+    finally:
+        await host.close()
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+async def test_automatic_followup_skips_an_oversized_first_group_and_rechecks_reads(
+    pending_host, tmp_path, monkeypatch, withdraw,
+):
+    ctx = pending_host
+    host = await wire(ctx, tmp_path, monkeypatch)
+    prefix = "lantern: separate note"
+    too_large = "lantern: long account " + "甲" * 835
+    later = "lantern: return receipt " + "乙" * 565
+    packets = []
+
+    async def role(messages, **_):
+        frame = read_frame(messages)
+        if "sources" in frame:
+            ids = {row["text"]: row["id"] for row in frame["sources"]}
+            return json.dumps({"groups": [[ids[too_large]], [ids[later]]]})
+        current = frame["current"]
+        packets.append([row["text"] for row in current["memory_reference"]["records"]])
+        if current["additional_lookup_remaining"]:
+            if withdraw:
+                hide("earlier", "later")
+            return FIRST_DRAFT  # The role did not ask for another search.
+        return FINAL
+
+    ctx.manager.query = role
+    try:
+        sessions.create_session("earlier", activate=False)
+        add("earlier", "prefix", prefix)
+        add("earlier", "large", too_large)
+        add("earlier", "later", later)
+        await indexed(host, ctx.session_id, MATCH, (prefix, too_large, later))
+        await send(ctx, direct=True, question=MATCH)
+        assert len(ctx.publications) == 1
+        if withdraw:
+            assert packets == [[prefix]]
+            assert ctx.publications[0]["text"] not in (FIRST_DRAFT, FINAL)
+        else:
+            assert packets == [[prefix], [prefix, later]]
+            assert ctx.publications[0]["text"] == FINAL
+    finally:
+        await host.close()
+
+
+async def test_first_ranked_original_does_not_split_a_deferred_pair(pending_host, tmp_path, monkeypatch):
+    ctx = pending_host
+    host = await wire(ctx, tmp_path, monkeypatch)
+    # Either source can rank first. Each fits alone, but only the supplemental
+    # budget can carry the identity and the first-person statement together.
+    identity = "lantern: I am the keeper. " + "甲" * 235
+    fact = "lantern: I returned the key. " + "乙" * 235
+    packets = []
+
+    async def role(messages, **_):
+        frame = read_frame(messages)
+        if "sources" in frame:
+            ids = {row["text"]: row["id"] for row in frame["sources"]}
+            return json.dumps({"groups": [[ids[identity], ids[fact]]]})
+        current = frame["current"]
+        packets.append(([row["text"] for row in current["memory_reference"]["records"]],
+                        current["additional_lookup_remaining"]))
+        return FINAL
+
+    ctx.manager.query = role
+    try:
+        sessions.create_session("earlier", activate=False)
+        add("earlier", "identity", identity)
+        add("earlier", "fact", fact)
+        await indexed(host, ctx.session_id, MATCH, (identity, fact))
+        await send(ctx, direct=True, question=MATCH)
+        assert packets == [([identity, fact], 0)]
+        assert [event["text"] for event in ctx.publications] == [FINAL]
+    finally:
+        await host.close()
+
+
+@pytest.mark.parametrize("case", ["deferred", "withdraw", "new_query"])
+async def test_unresolved_attribution_is_local_to_selection(pending_host, tmp_path, monkeypatch, case):
+    ctx = pending_host
+    host = await wire(ctx, tmp_path, monkeypatch)
+    ambiguous = "lantern harbor: their key was returned."
+    # A long selected original fits only the follow-up. For the new query
+    # the short original fits immediately and the role can search for harbor.
+    supported = "lantern: my key was returned." + ("乙" * 565 if case != "new_query" else "")
+    omitted = "lantern: unrelated. " + "丙" * 840
+    packets = []
+
+    async def role(messages, **_):
+        frame = read_frame(messages)
+        if "sources" in frame:
+            ids = {row["text"]: row["id"] for row in frame["sources"]}
+            return json.dumps({"unresolved": [ids[ambiguous]], "groups": [[ids[supported]]]})
+        current = frame["current"]
+        packets.append([row["text"] for row in current["memory_reference"]["records"]])
+        if case == "new_query" and current["additional_lookup_remaining"]:
+            return FIRST_DRAFT + '[DELEGATE op=memory_lookup query="harbor"]'
+        assert current["additional_lookup_remaining"] == 0
+        if case == "withdraw":
+            hide("earlier", "ambiguous")
+        return FINAL
+
+    ctx.manager.query = role
+    try:
+        sessions.create_session("earlier", activate=False)
+        add("earlier", "ambiguous", ambiguous)
+        add("earlier", "supported", supported)
+        add("earlier", "omitted", omitted)
+        _, access = await indexed(host, ctx.session_id, MATCH, (ambiguous, supported, omitted))
+        await send(ctx, direct=True, question=MATCH)
+        assert packets == ([[supported], [supported, ambiguous]] if case == "new_query" else [[supported]])
+        assert len(ctx.publications) == 1
+        answer = ctx.publications[0]
+        if case == "withdraw":
+            assert answer["text"] != FINAL
+            assert FINAL not in json.dumps(ctx.spoken, ensure_ascii=False)
+        else:
+            assert answer["text"] == FINAL
+            reads = host._store.output_read_set(access, span(ctx.session_id, answer["message_id"]))
+            assert span("earlier", "ambiguous") in {pin.source for pin in reads.sources}
+    finally:
+        await host.close()
+
+
 async def test_proof_revocation_after_model_read_blocks_publication(pending_host, tmp_path, monkeypatch):
     ctx = pending_host
     host = await wire(ctx, tmp_path, monkeypatch)

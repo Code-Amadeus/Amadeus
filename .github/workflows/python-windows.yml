@@ -52,6 +52,26 @@ jobs:
           uv run --locked --no-sync python -X utf8 tools/run_tests.py
           --shard-count 3 --shard-index ${{ matrix.shard }}
 
+  # Keep the dependency audit mandatory without suppressing desktop diagnostics
+  # when an advisory is published against the locked environment.
+  dependency-audit:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12.10"
+      - name: Install pinned uv
+        run: python -m pip install uv==0.12.8
+      - name: Install locked environment (T1 + dev tooling)
+        run: uv sync --locked --extra dev
+      - name: Audit Python dependencies
+        # Accepted until the already-green suite is qualified on pytest 9.
+        run: >-
+          uv run --locked --no-sync python -m pip_audit --local --progress-spinner off
+          --ignore-vuln PYSEC-2026-1845
+
   checks-and-smoke:
     runs-on: windows-2025
     timeout-minutes: 40
@@ -111,12 +131,6 @@ jobs:
           uv run --locked --no-sync python -m ruff check .
           uv run --locked --no-sync python tools/architecture/generate_views.py --check
           uv run --locked --no-sync python tools/architecture/generate_readme_overview.py --check
-
-      - name: Audit Python dependencies
-        # Accepted until the already-green suite is qualified on pytest 9.
-        run: >-
-          uv run --locked --no-sync python -m pip_audit --local --progress-spinner off
-          --ignore-vuln PYSEC-2026-1845
 
       - name: Build Electron model-less smoke target
         working-directory: electron
@@ -218,16 +232,17 @@ jobs:
   # Preserve the branch-protection check name. A failed, cancelled or skipped
   # prerequisite must fail this gate, rather than leave a skipped required job.
   cpu-model-less:
-    needs: [python-suites, checks-and-smoke]
+    needs: [python-suites, dependency-audit, checks-and-smoke]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require all suites and smoke checks
+      - name: Require all suites, dependency audit and smoke checks
         env:
           SUITES_RESULT: ${{ needs.python-suites.result }}
+          AUDIT_RESULT: ${{ needs.dependency-audit.result }}
           SMOKE_RESULT: ${{ needs.checks-and-smoke.result }}
-        run: test "$SUITES_RESULT" = success && test "$SMOKE_RESULT" = success
+        run: test "$SUITES_RESULT" = success && test "$AUDIT_RESULT" = success && test "$SMOKE_RESULT" = success
 
   # Windows clean-install proof of the single-.venv T1 → T4 ladder: the same
   # .venv is upgraded in place, torch flips to the +cu124 build, and no second

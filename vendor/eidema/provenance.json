@@ -2,10 +2,10 @@
   "schema": "amadeus.eidema-wheel.v1",
   "source": {
     "project": "Eidema",
-    "revision": "a53d309918683f2be9e66abbb317f7458432eda3",
-    "tree": "0a61ef1d6ef03888cc00f4af3e20609aa1a666f7"
+    "revision": "5d0c76143f1e48cc4bcad81bb8c5fd306a8c72d7",
+    "tree": "faac18337ef68a6f7a476dcd77b2dc2652f590f9"
   },
-  "source_date_epoch": 1795851816,
+  "source_date_epoch": 1798758946,
   "build": {
     "command": "python tools/package_eidema.py build --source <Eidema-checkout> --revision <reviewed-commit>",
     "python": "3.12.10",
@@ -20,7 +20,7 @@
   },
   "package": {
     "name": "eidema",
-    "version": "0.2.0a3",
+    "version": "0.2.0a6",
     "requires_python": ">=3.10",
     "requires_dist": [
       "numpy>=1.24",
@@ -31,9 +31,9 @@
     ]
   },
   "artifact": {
-    "filename": "eidema-0.2.0a3-py3-none-any.whl",
-    "sha256": "bbb193fe37c8291fdcb359e9cac574b5fbc1a7c573e81503f71881ea4dd3cdfa",
-    "size": 145649
+    "filename": "eidema-0.2.0a6-py3-none-any.whl",
+    "sha256": "b81d92393e3d1619231b47037d290f81659c332bfc04d4441703c826a8528654",
+    "size": 147384
   },
   "host_policy_metadata": {
     "path": "server/memory_policy_metadata.py",
