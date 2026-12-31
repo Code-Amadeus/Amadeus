@@ -1,7 +1,9 @@
 # Amadeus 0.18 Alpha 1
 
-This source preview bundles `eidema==0.2.0a3` from the independent
-[Eidema SDK](https://github.com/Code-Amadeus/Eidema).
+The original Alpha 1 preview bundled `eidema==0.2.0a3` from the independent
+[Eidema SDK](https://github.com/Code-Amadeus/Eidema). The
+[wheel manifest](../vendor/eidema/provenance.json) identifies the SDK version
+and source commit bundled with this checkout.
 
 ## Memory settings
 
