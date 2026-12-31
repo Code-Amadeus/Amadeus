@@ -246,3 +246,43 @@ for (const fps of [30, 60]) {
     }
   });
 }
+async function remappedClip(fps,enabled) {
+  const state=setup(fps,enabled), s=state.sprite;
+  const remap=Array.from({length:120},(_,i)=>i%2?i-1:i);  // odd frames are soft in-betweens
+  s.loadFrames('normal',Array.from({length:120},(_,i)=>'frame-'+i));
+  s.setClipConfig('normal',{frameRemap:remap});
+  s.setIdleFrameIntervalMs('normal',17);
+  s._frameStore.replaceDemand('contract-preload',s._frameUrls.normal
+    .map((url,i)=>({url,i})).filter(({i})=>s._sampleFrameIndex('normal',i)===i)
+    .map(({url})=>({url,priority:99})));
+  await settled(s);
+  return state;
+}
+test('a pack frame remap shows soft in-betweens as their sharp neighbour and never decodes them',async()=>{
+  const {sprite:s,loads}=await remappedClip(30,true);
+  assert.ok(loads.length>0);
+  assert.ok(loads.every(url=>Number(url.slice(6))%2===0));
+  for(let i=0;i<120;i++){s._showFrame(i);assert.equal(s._activeFrameIdx%2,0);}
+});
+test('a pack frame remap also applies when texture sampling is disabled',async()=>{
+  const {sprite:s}=await remappedClip(30,false);
+  for(let i=0;i<120;i++){s._showFrame(i);assert.equal(s._activeFrameIdx,i%2?i-1:i);}
+});
+for (const enabled of [true,false]) {
+  test(`a closed-mouth hold shows its own frame through a pack remap (texture sampling ${enabled?'on':'off'})`,async()=>{
+    // Frame 73 is the only closed-mouth frame; the pack maps it to its open-mouth neighbour 72.
+    const {sprite:s}=await clip(30,120,17,73,enabled);
+    s.setClipConfig('normal',{frameRemap:Array.from({length:120},(_,i)=>i%2?i-1:i)});
+    await settled(s);
+    const play=async()=>{s._showFrame(73);await settled(s);s._showFrame(73);return s._activeFrameIdx;};
+    const played=await play();
+    assert.equal(played%2,0,'playback still shows a sharp frame');
+    s.holdClosedFrame();
+    await settled(s);
+    s._showFrame(s._heldFrameIdx);
+    assert.equal(s._activeFrameIdx,73);
+    assert.equal(s.sprite.texture.url,'frame-73');
+    s.clearHold();
+    assert.equal(await play(),played,'playback resumes with the remap');
+  });
+}

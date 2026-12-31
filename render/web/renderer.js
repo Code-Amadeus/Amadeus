@@ -466,6 +466,7 @@
 
     setClipConfig(emotion, config) {
       this._clipConfigs[emotion] = config;
+      this._frameSamplingPlans.delete(emotion);
       this._textureDemandRevision++;
       this._refreshTextureDemand();
     }
@@ -503,6 +504,18 @@
     }
 
     _sampleFrameIndex(emotion, idx, timeMs = null) {
+      const selected = this._samplePlanIndex(emotion, idx, timeMs);
+      // Packs may map a soft interpolated in-between to its sharp neighbour
+      // during playback. An explicit hold shows exactly the frame it names.
+      const shown = this._frames[this._currentEmotion] ? this._currentEmotion : "normal";
+      if (this._held && emotion === shown) return selected;
+      const remap = this._clipConfigs[emotion]?.frameRemap;
+      const target = remap ? remap[selected] : undefined;
+      const count = (this._frameUrls[emotion] || []).length;
+      return Number.isInteger(target) && target >= 0 && target < count ? target : selected;
+    }
+
+    _samplePlanIndex(emotion, idx, timeMs = null) {
       if (!this._textureSamplingEnabled) return idx;
       const count = (this._frameUrls[emotion] || []).length;
       const interval = this._frameIntervals[emotion];
