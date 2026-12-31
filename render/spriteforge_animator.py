@@ -44,18 +44,27 @@ SHARP_FRAME_REMAP_FILE = "sharp_frame_remap.json"
 
 
 def _load_sharp_frame_remaps(root: Path) -> dict[str, list[int]]:
+    """Return the pack's valid per-clip remaps; a malformed file or entry is
+    logged and ignored, so the affected clips play their original frames."""
     path = Path(root) / SHARP_FRAME_REMAP_FILE
     if not path.is_file():
         return {}
     try:
-        clips = json.loads(path.read_text(encoding="utf-8")).get("clips") or {}
-    except (OSError, ValueError, AttributeError) as exc:
-        logger.warning("[SFAnimator] cannot read %s: %s", path.name, exc)
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("[SFAnimator] cannot read %s: %s; ignored", path.name, exc)
+        return {}
+    clips = data.get("clips") if isinstance(data, dict) else None
+    if not isinstance(clips, dict):
+        logger.warning("[SFAnimator] %s has no \"clips\" object; ignored", path.name)
         return {}
     remaps = {}
     for label, remap in clips.items():
-        if isinstance(remap, list) and all(isinstance(i, int) and 0 <= i < len(remap) for i in remap):
+        if isinstance(remap, list) and all(
+                isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(remap) for i in remap):
             remaps[str(label)] = remap
+        else:
+            logger.warning("[SFAnimator] %s: malformed remap for %s; ignored", path.name, label)
     logger.info("[SFAnimator] sharp-frame remaps loaded for %d clips", len(remaps))
     return remaps
 

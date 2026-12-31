@@ -268,3 +268,21 @@ test('a pack frame remap also applies when texture sampling is disabled',async()
   const {sprite:s}=await remappedClip(30,false);
   for(let i=0;i<120;i++){s._showFrame(i);assert.equal(s._activeFrameIdx,i%2?i-1:i);}
 });
+for (const enabled of [true,false]) {
+  test(`a closed-mouth hold shows its own frame through a pack remap (texture sampling ${enabled?'on':'off'})`,async()=>{
+    // Frame 73 is the only closed-mouth frame; the pack maps it to its open-mouth neighbour 72.
+    const {sprite:s}=await clip(30,120,17,73,enabled);
+    s.setClipConfig('normal',{frameRemap:Array.from({length:120},(_,i)=>i%2?i-1:i)});
+    await settled(s);
+    const play=async()=>{s._showFrame(73);await settled(s);s._showFrame(73);return s._activeFrameIdx;};
+    const played=await play();
+    assert.equal(played%2,0,'playback still shows a sharp frame');
+    s.holdClosedFrame();
+    await settled(s);
+    s._showFrame(s._heldFrameIdx);
+    assert.equal(s._activeFrameIdx,73);
+    assert.equal(s.sprite.texture.url,'frame-73');
+    s.clearHold();
+    assert.equal(await play(),played,'playback resumes with the remap');
+  });
+}

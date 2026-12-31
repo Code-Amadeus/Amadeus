@@ -478,6 +478,18 @@
     }
 
     _sampleFrameIndex(emotion, idx, timeMs = null) {
+      const selected = this._samplePlanIndex(emotion, idx, timeMs);
+      // Packs may map a soft interpolated in-between to its sharp neighbour
+      // during playback. An explicit hold shows exactly the frame it names.
+      const shown = this._frames[this._currentEmotion] ? this._currentEmotion : "normal";
+      if (this._held && emotion === shown) return selected;
+      const remap = this._clipConfigs[emotion]?.frameRemap;
+      const target = remap ? remap[selected] : undefined;
+      const count = (this._frameUrls[emotion] || []).length;
+      return Number.isInteger(target) && target >= 0 && target < count ? target : selected;
+    }
+
+    _samplePlanIndex(emotion, idx, timeMs = null) {
       if (!this._textureSamplingEnabled) return idx;
       const count = (this._frameUrls[emotion] || []).length;
       const interval = this._frameIntervals[emotion];
@@ -505,15 +517,6 @@
         }
         if (closed >= 0) required.push(closed);
         plan = window.RenderBudget.createFrameSamplingPlan(count, interval, this._textureSampleFps, required);
-        const remap = this._clipConfigs[emotion]?.frameRemap;
-        if (remap && remap.length === count) {
-          // Decode exactly the frames _showFrame will present after remapping.
-          const at = index => (Number.isInteger(remap[index]) ? remap[index] : index);
-          plan = { ...plan,
-            timelineIndices: plan.timelineIndices.map(at),
-            sourceIndex: plan.sourceIndex.map(at),
-            indices: Array.from(new Set(plan.indices.map(at))).sort((a, b) => a - b) };
-        }
         this._frameSamplingPlans.set(emotion, plan);
       }
       if (timeMs !== null && !this._held && idx !== count - 1) {
@@ -769,9 +772,6 @@
       const logicalIdx = idx % frames.length;
       const emotion = this._frames[this._currentEmotion] ? this._currentEmotion : "normal";
       let targetIdx = this._sampleFrameIndex(emotion, logicalIdx, this._sampleTimeMs);
-      // Packs may map a soft interpolated in-between to its sharp neighbour.
-      const remap = this._clipConfigs[emotion]?.frameRemap;
-      if (remap && Number.isInteger(remap[targetIdx])) targetIdx = remap[targetIdx];
       const video = this._frameVideoSource;
       const videoTarget = !!video && this._isVideoBodyIndex(emotion, targetIdx);
       let texture, textureVideo = null;

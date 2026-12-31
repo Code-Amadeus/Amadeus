@@ -255,16 +255,26 @@ def test_pack_sharp_frame_remap_reaches_the_clip_config(tmp_path: Path, monkeypa
     assert engine.clip_configs["speaking_short"] == {"canvasWidth": 764, "canvasHeight": 1028}
 
 
-def test_unreadable_sharp_frame_remap_plays_clips_unchanged(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("content", [
+    "{not json",
+    json.dumps([1]),
+    json.dumps({"clips": [1]}),
+    json.dumps({"clips": {"idle": "0"}}),
+    json.dumps({"clips": {"idle": [True]}}),
+    json.dumps({"clips": {"idle": [1]}}),     # index outside the clip
+])
+def test_malformed_sharp_frame_remap_plays_clips_unchanged(tmp_path: Path, monkeypatch, caplog, content) -> None:
     root = tmp_path / "kurisu"
     _write_pack(root, canvas_size=[764, 1028])
-    (root / "sharp_frame_remap.json").write_text("{not json", encoding="utf-8")
+    (root / "sharp_frame_remap.json").write_text(content, encoding="utf-8")
     monkeypatch.setattr(animator_module, "SPRITEFORGE_RUNTIME_ROOT", root)
     engine = _ClipConfigProbe()
 
-    assert SpriteForgeAnimator(engine).start() is True
+    with caplog.at_level("WARNING"):
+        assert SpriteForgeAnimator(engine).start() is True
 
     assert engine.clip_configs["idle"] == {"canvasWidth": 764, "canvasHeight": 1028}
+    assert "sharp_frame_remap.json" in caplog.text
 
 
 def test_animator_is_optional_when_character_pack_is_absent(tmp_path: Path, monkeypatch) -> None:
