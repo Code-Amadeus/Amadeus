@@ -4424,3 +4424,45 @@ html[data-theme='wallpaper-slice'] .crt-render-stage {
     height: min(var(--crt-canvas-h, 420px), calc(100% - 96px));
   }
 }
+
+/* Theme extensions. While a theme extension is active, these Work controls take
+   their colours from the theme protocol tokens (docs/extension_host_profile_v0.1.md);
+   without one, the rules above keep the built-in teal. The completed-stage
+   status colour stays on the built-in palette. */
+html[data-theme-extension] .crt-action-grid button,
+html[data-theme-extension] .crt-command-bar button {
+  border-color: var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+html[data-theme-extension] .crt-action-grid button:not(:disabled):hover,
+html[data-theme-extension] .crt-command-bar button:not(:disabled):hover {
+  border-color: var(--border-strong);
+  background: linear-gradient(var(--hover), var(--hover)), var(--surface-alt);
+  box-shadow: 0 0 12px var(--focus-fill);
+}
+
+html[data-theme-extension] .crt-stage-index button {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+html[data-theme-extension] .crt-stage-index button:not(.complete) span {
+  background: var(--faint);
+}
+
+html[data-theme-extension] .crt-stage-index button:hover {
+  border-color: var(--border-strong);
+}
+
+html[data-theme-extension] .crt-stage-index button.active {
+  border-color: var(--accent-hover);
+  box-shadow: 0 0 10px var(--selection-bg), 0 0 18px var(--focus-fill);
+}
+
+html[data-theme-extension] .crt-stage-index button.active span {
+  background: var(--text);
+  box-shadow: 0 0 10px var(--accent-hover);
+}
