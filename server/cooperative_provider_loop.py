@@ -1953,17 +1953,20 @@ class CooperativeProviderLoop:
         # No on_text callback: stale generated facts cannot escape before the
         # final validity/registration boundary.
         readback = {"scoped_readback":True} if choose_originals else {}
-        value = await self._decide(event, lookup_time=(evidence.pack.answer_time
-            if mixed and evidence.pack is not None else None),
-            compact_lookup=bool(mixed and evidence.pack is not None and evidence.pack.compact), **readback)
+        pack = evidence.pack if mixed else None
+        deferred = followup_allowed and choose_originals and pack is not None and bool(pack.deferred_group)
+        if deferred and not pack.records:
+            # No independent evidence for a draft. Use the already selected
+            # group through the normal revalidated follow-up below.
+            say = ""
+        else:
+            value = await self._decide(event, lookup_time=pack.answer_time if pack is not None else None,
+                compact_lookup=bool(pack is not None and pack.compact), **readback)
+            say = value["say"]
         live()
-        say = value["say"]
         if followup_allowed:
             say, action = _lookup_answer(say, evidence.payload, allow_read=True)
-            # A completed explicit selection may already request a second
-            # group. None denotes that sealed request, never a role query.
-            if action is not None or (choose_originals and evidence.pack is not None
-                                      and evidence.pack.deferred_group):
+            if action is not None or deferred:
                 try:
                     self._require_history_guard(guard)
                     updated = await self.memory_lookup_followup(

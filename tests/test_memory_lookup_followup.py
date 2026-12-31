@@ -263,6 +263,53 @@ async def test_automatic_followup_skips_an_oversized_first_group_and_rechecks_re
         await host.close()
 
 
+@pytest.mark.parametrize("case", ["deferred", "withdraw", "new_query"])
+async def test_unresolved_attribution_is_local_to_selection(pending_host, tmp_path, monkeypatch, case):
+    ctx = pending_host
+    host = await wire(ctx, tmp_path, monkeypatch)
+    ambiguous = "lantern harbor: their key was returned."
+    # A long selected original fits only the follow-up. For the new query
+    # the short original fits immediately and the role can search for harbor.
+    supported = "lantern: my key was returned." + ("乙" * 565 if case != "new_query" else "")
+    omitted = "lantern: unrelated. " + "丙" * 840
+    packets = []
+
+    async def role(messages, **_):
+        frame = read_frame(messages)
+        if "sources" in frame:
+            ids = {row["text"]: row["id"] for row in frame["sources"]}
+            return json.dumps({"unresolved": [ids[ambiguous]], "groups": [[ids[supported]]]})
+        current = frame["current"]
+        packets.append([row["text"] for row in current["memory_reference"]["records"]])
+        if case == "new_query" and current["additional_lookup_remaining"]:
+            return FIRST_DRAFT + '[DELEGATE op=memory_lookup query="harbor"]'
+        assert current["additional_lookup_remaining"] == 0
+        if case == "withdraw":
+            hide("earlier", "ambiguous")
+        return FINAL
+
+    ctx.manager.query = role
+    try:
+        sessions.create_session("earlier", activate=False)
+        add("earlier", "ambiguous", ambiguous)
+        add("earlier", "supported", supported)
+        add("earlier", "omitted", omitted)
+        _, access = await indexed(host, ctx.session_id, MATCH, (ambiguous, supported, omitted))
+        await send(ctx, direct=True, question=MATCH)
+        assert packets == ([[supported], [supported, ambiguous]] if case == "new_query" else [[supported]])
+        assert len(ctx.publications) == 1
+        answer = ctx.publications[0]
+        if case == "withdraw":
+            assert answer["text"] != FINAL
+            assert FINAL not in json.dumps(ctx.spoken, ensure_ascii=False)
+        else:
+            assert answer["text"] == FINAL
+            reads = host._store.output_read_set(access, span(ctx.session_id, answer["message_id"]))
+            assert span("earlier", "ambiguous") in {pin.source for pin in reads.sources}
+    finally:
+        await host.close()
+
+
 async def test_proof_revocation_after_model_read_blocks_publication(pending_host, tmp_path, monkeypatch):
     ctx = pending_host
     host = await wire(ctx, tmp_path, monkeypatch)
