@@ -266,7 +266,7 @@ async def test_explicit_lookup_waits_for_voice_confirmation_and_uses_ingress_own
 
 
 @pytest.mark.parametrize("action", ["none", "leave", "step"])
-async def test_pending_auip_waits_for_confirmation_before_read_action_or_rendering(pending_host, action):
+async def test_pending_auip_waits_for_confirmation_before_read_action_or_rendering(pending_host, action, auip_enabled):
     context = pending_host
     captured = asyncio.Event()
     decision = SimpleNamespace(status="ok", action=action, app_session_id="app",

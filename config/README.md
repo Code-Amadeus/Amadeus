@@ -357,6 +357,19 @@ precedence at any setting. To play an authored clip added as a graph node,
 route the release through that node. Restart the backend and reopen the render
 surface after changing this setting.
 
+`RENDER_POSE_RELEASE_REVERSE` is a temporary fallback for missing exits.
+It defaults to off and is independent of `RENDER_POSE_FADE_MS`. An exit
+routed through a graph node or registered for the current pose pair takes
+priority. With the switch on, a completed entry such as `thinking_trans`
+can play backwards on the way back to standing. Only its direct automatic
+successors retain that entry. Cancelling a partial entry, moving to another
+pose or jumping to ordinary speech uses the usual release behavior. Normal
+speech completion keeps the closed-mouth hold and any routed exit. Immediate
+Host releases and interruptions skip reversal. A deferred pose takes over
+after the hold. New speech can interrupt a reversal already in progress.
+Reverse playback uses static frames even in video mode. Restart
+the backend and reopen the render surface to apply.
+
 Migration from an older `.env.example`: an existing
 `RENDER_TEXTURE_SAMPLING=false` remains an explicit override, even if it was
 copied from that template. Remove/comment that line to use the new startup
@@ -477,6 +490,29 @@ pure-local compatibility profiles with type-specific fields. The `hybrid*`
 providers use the dedicated OpenAI-compatible `HYBRID_LOCAL_LLM_URL` and
 `HYBRID_LOCAL_LLM_MODEL`; they never branch on `LOCAL_LLM_TYPE`.
 
+For Wallpaper and Chat subtitles using the `openai` provider, set
+`AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT` in the environment or project
+`.env` independently of Main Chat. This environment-only override accepts
+`none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `omit`.
+If the variable is unset, blank or invalid, subtitle requests now omit
+`reasoning_effort` by default. Set `low` to restore the previous behavior.
+`omit` leaves the decision to the endpoint and does not guarantee that
+reasoning is disabled. `none` sends `reasoning_effort="none"`.
+The backend reads this setting at startup. Restart it after editing `.env`.
+The `deepseek` and `gemini` providers ignore this override.
+
+The shared OpenAI chat client uses `OPENAI_REASONING_EFFORT` (default `low`)
+for chat, planning and structured control, including a planner model override.
+Choose `omit` to leave the parameter out. Explicit role request profiles keep
+their own options.
+
+For Ollama, blank or `model_default` for `LOCAL_LLM_OLLAMA_THINK` omits
+`think`. Use lowercase `on` or `off` to send a boolean. Set
+`LOCAL_LLM_OLLAMA_CONTEXT` to a positive decimal integer, or clear it in
+Settings to omit `options.num_ctx` even when the project `.env` sets a value.
+Both fields ignore surrounding whitespace. Ollama checks them during readiness
+and before streaming or non-streaming requests. Other providers ignore them.
+
 Direct `os.environ` reads are still valid at genuine process boundaries (for
 example an isolated legacy provider helper), but they should not duplicate an
 already parsed startup setting. A direct write is reserved for child-process
@@ -501,7 +537,7 @@ These are not pending mechanical migrations:
 | `server/handlers/system_handler.py` | Browser/VN role provider and model overrides | Existing status projections distinguish explicit overrides from inherited values. Their empty-value semantics are retained; the ratchet does not mechanically replace these reads. |
 | `server/app.py` | `AMADEUS_ALLOW_MAIN_VOICE_DURING_VN` | The existing voice-route callback checks this override while deciding whether main voice may run during a VN session. |
 | `server/vn_tts_bridge.py`, `tts/utterance_scheduler.py` | dispatch, queue and utterance limits | Existing bridge/scheduler owners resolve their timing and grouping controls. Changing when they are read requires a separate behavior review. |
-| `server/wallpaper_subtitle_translator.py` | translation timeout and token budget | Each translator resolves its own request limits at construction. |
+| `server/wallpaper_subtitle_translator.py` | translation timeout and token budget | The translator resolves these limits alongside the subtitle provider and model for each translation. |
 
 The inventory also retains startup reads in `server/visual_runtime.py` and
 `server/chat_translation_runtime.py`. These initialize component-owned mutable

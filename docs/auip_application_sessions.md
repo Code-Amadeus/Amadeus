@@ -91,13 +91,15 @@ The role may interpret the user's intent or narrate a verified transition, but
 its prose is never proof that an action ran. Completion belongs to the
 Host-accepted receipt path.
 
-## Turning AI application interaction off
+## Enabling AI application interaction
 
 **Settings → Providers → AI application interaction** is one persisted, global
-switch (`AUIP_INTERACTION_ENABLED`, default on). It applies to the running
-backend immediately and is saved across restarts. It withdraws model
-participation only; it is not the `AUIP_CONTROL_DECISION_ENABLED` control-path
-selector, which chooses between the current and legacy proposal paths.
+switch (`AUIP_INTERACTION_ENABLED`, default off). Changes apply immediately
+and persist across restarts. Upgrades keep an explicitly saved choice, including
+an earlier opt-in. Profiles that relied on the old default start with interaction
+off unless the environment or project `.env` enables it. Users can still create
+and open applications manually. The separate `AUIP_CONTROL_DECISION_ENABLED`
+setting selects the current or legacy control path.
 
 Turning it off while no AppSession is active takes effect at once. With any
 AppSession active, the switch is **pending off**: Main Chat keeps its usual AUIP

@@ -221,7 +221,7 @@ export const catalogGroups: CatalogGroup[] = [
           "en-US": "When off, chat stops evaluating AUIP and Amadeus starts no new application sessions. If applications are already open, they keep working and chat can still direct them until the last one ends; turning it back on cancels the pending shutdown. Saved across restarts.",
           "zh-CN": "关闭后，聊天不再评估 AUIP，Amadeus 也不再启动新的应用会话。若已有应用在运行，它们可继续使用，聊天仍可操作，直到最后一个结束；重新开启会取消待关闭状态。跨重启保存。"
         },
-        "default": true,
+        "default": false,
         "runtime_key": "auip_interaction_enabled"
       }
     }
@@ -543,6 +543,18 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "姿势退场时淡出上一画面，范围 0–2000 毫秒。已为这对起止姿势登记的过渡帧优先播放。设为 0 可关闭淡化。重启后端并重新打开渲染画面后生效。"
         },
         "default": 200
+      },
+      "RENDER_POSE_RELEASE_REVERSE": {
+        "type": "boolean",
+        "title": {
+          "en-US": "Reverse the entry clip on release",
+          "zh-CN": "退场时倒放进入片段"
+        },
+        "default": false,
+        "description": {
+          "en-US": "Experimental. Reverse a completed entry only when the return to standing lacks a dedicated transition. Uses static frames. The fade setting is independent. Restart the backend and reopen the render surface to apply.",
+          "zh-CN": "实验功能。仅在缺少专用退场动画、入场片段已播完时，用静态帧倒放回到站姿。淡化时长独立生效。重启后端并重新打开渲染画面后生效。"
+        }
       }
     },
     "apply": "backend_restart"
@@ -1261,6 +1273,53 @@ export const catalogGroups: CatalogGroup[] = [
             "ollama"
           ]
         }
+      },
+      "LOCAL_LLM_OLLAMA_THINK": {
+        "type": "enum",
+        "title": {
+          "en-US": "Ollama thinking",
+          "zh-CN": "Ollama 思考模式"
+        },
+        "description": {
+          "en-US": "Sent as think on Ollama chat requests. model_default leaves it to the model; thinking models such as Qwen3 think by default, which delays spoken replies.",
+          "zh-CN": "作为 think 随 Ollama 对话请求发送。model_default 由模型决定；Qwen3 等思考模型默认会思考，会延迟语音回复。"
+        },
+        "default": "model_default",
+        "options": [
+          "model_default",
+          "on",
+          "off"
+        ],
+        "example_active": false,
+        "visible_when": {
+          "LOCAL_LLM_TYPE": [
+            "ollama"
+          ]
+        }
+      },
+      "LOCAL_LLM_OLLAMA_CONTEXT": {
+        "type": "string",
+        "title": {
+          "en-US": "Ollama context size",
+          "zh-CN": "Ollama 上下文长度"
+        },
+        "description": {
+          "en-US": "Enter a positive integer for options.num_ctx or leave blank to use Ollama's default.",
+          "zh-CN": "填入正整数作为 options.num_ctx 发送，留空则使用 Ollama 的默认上下文长度。"
+        },
+        "default": "",
+        "trim": true,
+        "allow_empty": true,
+        "control": "number",
+        "min": 1,
+        "step": 1,
+        "example_active": false,
+        "example": "16384",
+        "visible_when": {
+          "LOCAL_LLM_TYPE": [
+            "ollama"
+          ]
+        }
       }
     },
     "apply": "backend_restart"
@@ -1306,6 +1365,28 @@ export const catalogGroups: CatalogGroup[] = [
           "zh-CN": "模型"
         },
         "default": "gpt-5.4-mini",
+        "example_active": true
+      },
+      "OPENAI_REASONING_EFFORT": {
+        "type": "enum",
+        "title": {
+          "en-US": "Reasoning effort",
+          "zh-CN": "推理强度"
+        },
+        "description": {
+          "en-US": "Sets reasoning_effort for OpenAI chat, planning and control requests that share this client. Explicit role profiles keep their own settings. Choose omit if your endpoint rejects this parameter.",
+          "zh-CN": "影响共用 OpenAI 客户端的主对话、任务规划和控制请求。独立角色配置保留各自的推理设置。若端点不支持 reasoning_effort，请选择 omit。"
+        },
+        "default": "low",
+        "options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "omit"
+        ],
         "example_active": true
       }
     },
@@ -1398,6 +1479,33 @@ export const catalogGroups: CatalogGroup[] = [
           }
         ],
         "example_active": true
+      }
+    }
+  },
+  {
+    "id": "subtitle_translation",
+    "title": {
+      "en-US": "Subtitle translation",
+      "zh-CN": "字幕翻译"
+    },
+    "description": {
+      "en-US": "Translation settings for Chat and Wallpaper subtitles.",
+      "zh-CN": "聊天和壁纸字幕的翻译设置。"
+    },
+    "desktop": false,
+    "apply": "backend_restart",
+    "config": {
+      "AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT": {
+        "type": "string",
+        "title": {
+          "en-US": "Subtitle reasoning effort",
+          "zh-CN": "字幕翻译推理强度"
+        },
+        "description": {
+          "en-US": "Uses the choices from OPENAI_REASONING_EFFORT independently of Main Chat. Blank or unsupported values omit the parameter.",
+          "zh-CN": "可选值与 OPENAI_REASONING_EFFORT 相同，独立于主对话设置。留空或填入无效值时省略该参数。"
+        },
+        "default": "omit"
       }
     }
   },

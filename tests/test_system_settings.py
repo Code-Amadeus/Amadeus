@@ -591,6 +591,8 @@ def test_local_model_settings_show_only_the_selected_compatibility_profile() -> 
         "LOCAL_LLM_TYPE",
         "LOCAL_LLM_MODEL",
         "LOCAL_LLM_OLLAMA_URL",
+        "LOCAL_LLM_OLLAMA_THINK",
+        "LOCAL_LLM_OLLAMA_CONTEXT",
     }
     assert groups["local"]["active"] is True
     assert groups["hybrid_local"]["active"] is False

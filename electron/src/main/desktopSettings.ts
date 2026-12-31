@@ -853,8 +853,8 @@ export class DesktopSettingsStore {
       if (explicitEnvironmentHas(environment, key)) {
         throw new Error(`${key} is locked by the parent process environment`)
       }
-      // Keep an explicit empty character prompt so restoring the built-in
-      // role also overrides any project .env value on the next start.
+      // Fields with allow_empty can explicitly override a project .env value.
+      // Removing the override with null restores inheritance.
       if (rawValue === null || (rawValue === '' && !desktopCatalogFields[key]?.allow_empty)) {
         for (const candidate of catalogInputKeys(key)) {
           if (stored.values[candidate] !== undefined) {
@@ -871,6 +871,10 @@ export class DesktopSettingsStore {
       const maxLength = key === 'AMADEUS_ACP_PROVIDERS' ? 65536 : desktopCatalogFields[key]?.max_length ?? 4096
       if (value.includes('\0') || String(rawValue).length > maxLength) throw new Error(`Invalid value for ${key}`)
       if (key === 'AMADEUS_ACP_PROVIDERS') validateAcpProviders(value)
+      // CLI number controls pass through arbitrary strings. Ollama's num_ctx is a JSON integer.
+      if (key === 'LOCAL_LLM_OLLAMA_CONTEXT' && value !== '' && !/^0*[1-9][0-9]*$/.test(value)) {
+        throw new Error(`${key} must be blank or a positive integer`)
+      }
       const extensionSelection = Object.values(stored.extensions).some(record => this.validatedExtensionIds.has(record.id) && !record.pendingRemoval
         && matchesExtensionSelection(record.manifest, desktopCatalogFields[key]?.extension_selection, value))
       const choices = VALUE_CHOICES[key]

@@ -34,6 +34,7 @@ from server.work_ledger_coordinator import WorkLedgerCoordinator
 from llm.stream_parser import StreamTagParser, presentation_parts
 
 
+pytestmark = pytest.mark.usefixtures("auip_enabled")
 SESSION = "chat-auip-launch"
 
 

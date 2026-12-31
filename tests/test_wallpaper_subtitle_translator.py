@@ -8,11 +8,16 @@ import httpx
 import openai
 import pytest
 
+from config.catalog import read_catalog_value
+from config.environment import EnvironmentReader
 from server import wallpaper_subtitle_translator as translator
+
+_EFFORT_KEY = "AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT"
 
 
 @pytest.fixture(autouse=True)
 def isolated_clients(monkeypatch):
+    monkeypatch.setattr(translator.settings, _EFFORT_KEY, read_catalog_value(EnvironmentReader({}), _EFFORT_KEY))
     monkeypatch.setattr(translator, "_CLIENTS", {})
     monkeypatch.setattr(translator.settings, "DEEPSEEK_API_KEY", "synthetic-key")
     monkeypatch.setattr(translator.settings, "OPENAI_API_KEY", "synthetic-key")
@@ -28,6 +33,8 @@ def config(provider):
 
 @pytest.mark.parametrize("provider", ["deepseek", "openai"])
 async def test_cold_subtitles_leave_audio_runnable_and_share_one_concurrent_client(monkeypatch, provider):
+    if provider == "deepseek":
+        monkeypatch.setattr(translator.settings, _EFFORT_KEY, "high")
     loop = asyncio.get_running_loop()
     loop_thread = threading.get_ident()
     initializing = asyncio.Event()
@@ -84,8 +91,10 @@ async def test_cold_subtitles_leave_audio_runnable_and_share_one_concurrent_clie
             assert request["timeout"] == 3 and request["stream"] is False
             if provider == "openai":
                 assert request["max_completion_tokens"] == 80
-                assert request["reasoning_effort"] == "low"
+                assert "reasoning_effort" not in request
             else:
+                assert "reasoning_effort" not in request
+                assert request["temperature"] == 0.1
                 assert request["max_tokens"] == 80
                 assert request["extra_body"] == {"thinking":{"type":"disabled"}}
     finally:
@@ -125,6 +134,8 @@ async def test_selected_language_reaches_each_provider_and_accepts_its_output(
         monkeypatch, provider, language, label, raw, expected):
     requests = []
     monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_PROVIDER", provider)
+    monkeypatch.setattr(translator.settings, _EFFORT_KEY, "high")
+    monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_MAX_TOKENS", "180")
     monkeypatch.setattr(translator.presentation_runtime, "_subtitle_translation_language", language)
 
     def create(**kwargs):
@@ -139,6 +150,7 @@ async def test_selected_language_reaches_each_provider_and_accepts_its_output(
 
     @asynccontextmanager
     async def post(_url, *, json, **_kwargs):
+        assert json["generationConfig"] == {"temperature": 0.1, "maxOutputTokens": 180}
         requests.append(json["contents"][0]["parts"][0]["text"])
         yield SimpleNamespace(status=200, json=response_json)
 
@@ -181,3 +193,29 @@ async def test_pending_request_keeps_its_language_snapshot(monkeypatch):
     monkeypatch.setattr(translator.presentation_runtime, "_subtitle_translation_language", "zh-CN")
     release.set()
     assert await task == "Ready."
+
+
+@pytest.mark.parametrize("effort,expected", [
+    (None, None), ("", None), ("   ", None), ("invalid", None),
+    ("low", "low"), (" LOW ", "low"),
+    ("none", "none"), ("omit", None), ("minimal", "minimal"),
+    ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), (" OMIT ", None),
+])
+async def test_subtitle_reasoning_effort_is_independent_of_chat(monkeypatch, effort, expected):
+    monkeypatch.setenv("AMADEUS_SUBTITLE_TRANSLATE_PROVIDER", "openai")
+    monkeypatch.setattr(translator.settings, "OPENAI_REASONING_EFFORT", "high")
+    if effort is not None:
+        monkeypatch.setattr(translator.settings, _EFFORT_KEY, effort)
+    request = {}
+
+    def create(**kwargs):
+        request.update(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="准备好了。"))])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(translator, "_get_openai_client", lambda *_: client)
+    assert await translator.translate_presentation_subtitle("準備できたわ。") == "准备好了。"
+    if expected is None:
+        assert "reasoning_effort" not in request
+    else:
+        assert request["reasoning_effort"] == expected

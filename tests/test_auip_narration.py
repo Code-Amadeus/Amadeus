@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import patch
 
 from server.auip_contract import AUIP_SCHEMA
 from server.auip_narration import AuipNarrationAdapter, AuipNarrationProfile
@@ -1131,6 +1132,7 @@ def test_one_action_event_burst_presents_only_its_most_important_consequence() -
     asyncio.run(run())
 
 
+@patch("config.settings.AUIP_INTERACTION_ENABLED", True)
 def test_terminal_fact_supersedes_undelivered_old_commentary() -> None:
     async def run() -> None:
         runtime = AuipRuntime()

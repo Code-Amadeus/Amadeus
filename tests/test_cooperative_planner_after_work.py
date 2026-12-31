@@ -38,6 +38,8 @@ from test_cooperative_planned_targets import add_project, catalog_candidate
 from test_cooperative_planned_work_batch import multi_plan
 from test_runtime_work_planner import decision as planner_decision
 
+pytestmark = pytest.mark.usefixtures("auip_enabled")
+
 
 async def install_after_work(context, tmp_path, *, route=None,
                              active_decision=None, relation="independent"):

@@ -179,16 +179,19 @@ test('all migrated controls share defaults, validation, translations and storage
   }
 })
 
-test('Main Chat temperature remains an environment-only setting', t => {
+test('Main Chat temperature and subtitle reasoning effort remain environment-only settings', t => {
   const settings = store(t)
-  const field = catalog.catalogConfiguration('chat_sampling').fields
-    .find(field => field.key === 'COOPERATIVE_CHAT_TEMPERATURE')
-  assert.equal(field.value, '0.7')
-  assert.equal(field.editable, false)
-  assert.equal(field.apply, 'backend_restart')
-  assert.ok(!('COOPERATIVE_CHAT_TEMPERATURE' in catalog.desktopCatalogFields))
-  assert.throws(() => settings.update({}, { values: { COOPERATIVE_CHAT_TEMPERATURE: '1.2' } }),
-    /Unsupported desktop setting/)
+  for (const [group, key, defaultValue, override] of [
+    ['chat_sampling', 'COOPERATIVE_CHAT_TEMPERATURE', '0.7', '1.2'],
+    ['subtitle_translation', 'AMADEUS_SUBTITLE_TRANSLATE_REASONING_EFFORT', 'omit', 'low'],
+  ]) {
+    const field = catalog.catalogConfiguration(group).fields.find(field => field.key === key)
+    assert.equal(field.value, defaultValue)
+    assert.equal(field.editable, false)
+    assert.equal(field.apply, 'backend_restart')
+    assert.ok(!(key in catalog.desktopCatalogFields))
+    assert.throws(() => settings.update({}, { values: { [key]: override } }), /Unsupported desktop setting/)
+  }
 })
 
 test('a new declared TTS backend appears in selection, its section and durable settings', t => {

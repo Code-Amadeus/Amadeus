@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from argparse import Namespace
 from contextlib import asynccontextmanager
 
 import numpy as np
@@ -11,6 +12,7 @@ import pytest
 msgpack = pytest.importorskip("msgpack")
 from websockets.asyncio.server import serve
 
+from tools.probes import probe_fish_audio
 from tts.backend import TTSSynthesisRequest, TTSBackendError
 from tts.backends.fish_audio import FishAudioTTSBackend
 
@@ -46,6 +48,40 @@ async def peer(handler, **kwargs):
 async def drain_input(ws):
     while (await receive(ws))["event"] != "stop":
         pass
+
+
+@pytest.mark.parametrize(
+    ("sentence_sessions", "chunks", "expected"),
+    [
+        pytest.param(True, ["one"], False, id="last-sentence"),
+        pytest.param(True, ["one", "two"], True, id="another-sentence-pending"),
+        pytest.param(False, ["one", "two"], False, id="duplex-after-stop"),
+    ],
+)
+async def test_probe_audio_before_input_complete(
+    monkeypatch, tmp_path, sentence_sessions, chunks, expected
+):
+    async def handler(ws):
+        # Every connection returns audio only after receiving all of its own text.
+        await drain_input(ws)
+        await send(ws, {"event": "audio", "audio": b"\0\0"})
+        await send(ws, {"event": "finish", "reason": "stop"})
+
+    args = Namespace(
+        model=None,
+        latency=None,
+        chunk=chunks,
+        gap=0,
+        flush_each_chunk=True,
+        sentence_sessions=sentence_sessions,
+        output=tmp_path / "probe.wav",
+    )
+    async with peer(handler) as backend:
+        monkeypatch.setattr(probe_fish_audio, "FishAudioTTSBackend", lambda **kwargs: backend)
+        result = await probe_fish_audio.probe(args)
+
+    assert result["status"] == "ok"
+    assert result["audio_before_input_complete"] is expected
 
 
 async def test_audio_arrives_before_future_text_is_available():

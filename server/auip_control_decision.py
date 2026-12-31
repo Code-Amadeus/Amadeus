@@ -205,6 +205,19 @@ class AuipControlDecision:
         return attrs
 
 
+def is_planned_after_work_decision(decision) -> bool:
+    return bool(isinstance(decision, AuipControlDecision)
+        and decision.status == "ok" and decision.timing == "after_work"
+        and decision.action in {"engage", "launch"})
+
+
+def is_independent_inactive_entry(decision) -> bool:
+    return bool(isinstance(decision, AuipControlDecision)
+        and decision.status == "ok" and not decision.app_session_id
+        and decision.timing == "now" and decision.work_relation == "independent"
+        and decision.action in {"launch", "prepare"})
+
+
 def auip_decision_preserves_main_context(decision: object) -> bool:
     """Whether AUIP leaves the parent Chat/Work interpretation in scope."""
 

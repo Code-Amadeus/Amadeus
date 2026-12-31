@@ -40,6 +40,28 @@
       },
       "default": "gpt-5.4-mini",
       "example_active": true
+    },
+    "OPENAI_REASONING_EFFORT": {
+      "type": "enum",
+      "title": {
+        "en-US": "Reasoning effort",
+        "zh-CN": "推理强度"
+      },
+      "description": {
+        "en-US": "Sets reasoning_effort for OpenAI chat, planning and control requests that share this client. Explicit role profiles keep their own settings. Choose omit if your endpoint rejects this parameter.",
+        "zh-CN": "影响共用 OpenAI 客户端的主对话、任务规划和控制请求。独立角色配置保留各自的推理设置。若端点不支持 reasoning_effort，请选择 omit。"
+      },
+      "default": "low",
+      "options": [
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "omit"
+      ],
+      "example_active": true
     }
   },
   "apply": "backend_restart"

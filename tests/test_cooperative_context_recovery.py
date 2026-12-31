@@ -2151,7 +2151,7 @@ async def test_legacy_writable_context_uses_the_shared_cross_owner_writer_lease(
 
 
 async def test_cooperative_manager_reuses_focused_auip_read_step_and_leave_without_provider(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, auip_enabled):
     monkeypatch.setattr(sm, "_SESSION_DIR", str(tmp_path/"sessions"))
     monkeypatch.setattr(sm, "_CURRENT_SESSION_ID", None)
     monkeypatch.setattr(sm, "_SESSION_SELECTION_REVISION", 0)
@@ -2268,7 +2268,7 @@ async def test_cooperative_manager_reuses_focused_auip_read_step_and_leave_witho
 
 
 async def test_recipient_hint_without_work_ledger_cannot_authorize_result_handoff(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, auip_enabled):
     """A later natural turn binds the current Work; it does not create another run."""
 
     monkeypatch.setattr(sm, "_SESSION_DIR", str(tmp_path/"sessions"))
@@ -2521,7 +2521,7 @@ async def test_cooperative_manager_uses_exact_browser_lease_without_continue_to_
 
 
 async def test_cooperative_domains_coexist_without_stealing_work_stop_or_unknown_facts(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, auip_enabled):
     """Work, Browser and AUIP keep independent owners in one admitted Session."""
 
     monkeypatch.setattr(sm, "_SESSION_DIR", str(tmp_path/"sessions"))
@@ -2728,7 +2728,7 @@ async def test_cooperative_domains_coexist_without_stealing_work_stop_or_unknown
 
 
 async def test_first_unbound_work_uses_draft_intake_without_provider_prewarm(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, auip_enabled):
     """A natural first deliverable uses Work as owner without fabricating context."""
 
     monkeypatch.setattr("server.work_ledger_coordinator.cwd_in_project_registry",

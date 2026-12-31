@@ -20,6 +20,8 @@ from test_cooperative_planned_work import (
 from test_cooperative_planner_after_work import install_after_work
 from test_cooperative_planned_work_batch import multi_plan
 
+pytestmark = pytest.mark.usefixtures("auip_enabled")
+
 
 @pytest.mark.parametrize("delivery", ["delivered", "rejected", "unknown"])
 async def test_live_amend_after_work_waits_for_its_input_and_verified_app(

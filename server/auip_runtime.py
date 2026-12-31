@@ -54,7 +54,7 @@ def ai_interaction_enabled() -> bool:
     ends (see ``AuipRuntime.ai_interaction_in_effect``).
     """
 
-    return bool(getattr(settings, "AUIP_INTERACTION_ENABLED", True))
+    return settings.AUIP_INTERACTION_ENABLED
 
 
 @dataclass(frozen=True, slots=True)

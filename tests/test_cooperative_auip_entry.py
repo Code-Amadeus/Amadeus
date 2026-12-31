@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from server.auip_control_decision import AuipControlDecisionResolver
+from server.auip_control_decision import AuipControlDecision, AuipControlDecisionResolver
 from server.auip_launch import AuipLaunchCoordinator
 from server.chat_role_delivery import ChatRoleDelivery
 from server.cooperative_delivery import CooperativeHostDelivery
@@ -20,7 +20,8 @@ from test_chat_role_delivery import streaming_role as streaming_role, role_loop
 
 
 @pytest.fixture
-def entry_host(pending_host, tmp_path, request):
+def entry_host(pending_host, tmp_path, request, monkeypatch):
+    monkeypatch.setattr("config.settings.AUIP_INTERACTION_ENABLED", True)
     context = pending_host
     state = SimpleNamespace(role_action={"op":"auip"}, target="2048", source_action="engage",
         relation="subsumed", events=[], frames=[], captures=[], queried=asyncio.Event(),
@@ -149,6 +150,114 @@ async def test_role_entry_proposal_does_not_authorize_launch(entry_host, failure
     assert receipt["state"] == "auip_rejected"
     assert not [p for m,p in state.events if m == Method.AUIP_LAUNCH_REQUESTED]
     assert context.host.adapter.calls == 0
+
+
+@pytest.mark.parametrize("source_action,relation", [
+    ("none", "subsumed"), ("engage", "subsumed"), ("launch", "independent"),
+])
+async def test_memory_lookup_waits_for_inactive_app_ownership(
+        entry_host, tmp_path, monkeypatch, source_action, relation):
+    from test_memory_direct_lookup import wire_memory
+
+    context, state, *_ = entry_host
+    service = await wire_memory(context, tmp_path, monkeypatch, semantic=True)
+    lookup = AsyncMock(wraps=service.lookup_for_session)
+    monkeypatch.setattr(service, "lookup_for_session", lookup)
+    state.source_action, state.relation = source_action, relation
+    state.block = True
+    state.release.clear()
+    context.manager.work_planner = AsyncMock(side_effect=AssertionError("unexpected Work plan"))
+
+    async def role(messages, *, on_text=None):
+        frame = json.loads(messages[-1]["content"])
+        state.frames.append(frame)
+        if frame["source_kind"] != "user":
+            return "抹茶が好きなのね。"
+        raw = '確認するわ。[DELEGATE op=memory_lookup query="抹茶"]'
+        if on_text:
+            await on_text(raw)
+        return raw
+
+    context.manager.query = role
+    try:
+        await context.handler.send_text("我之前说过喜欢什么饮料？", session_id=context.session_id,
+            turn_id="recall")
+        try:
+            await asyncio.wait_for(state.queried.wait(), 3)
+            assert state.frames[0]["available_read_operations"] == ["memory_lookup"]
+            lookup.assert_not_awaited()
+        finally:
+            state.release.set()
+            await context.finish()
+        launches = [p for method, p in state.events if method == Method.AUIP_LAUNCH_REQUESTED]
+        if source_action == "none":
+            lookup.assert_awaited_once_with(context.session_id, "抹茶")
+            assert not launches
+            assert state.frames[-1]["current"]["memory_reference"]["entries"][0]["text"] == "私は抹茶が好きです。"
+            assert context.publications[-1]["text"] == "抹茶が好きなのね。"
+        else:
+            lookup.assert_not_awaited()
+            assert len(launches) == 1
+        context.manager.work_planner.assert_not_awaited()
+    finally:
+        await service.wait_closed()
+
+
+@pytest.mark.parametrize("decision, planner, expected", [
+    (AuipControlDecision(status="ok", action="engage", work_relation="independent",
+        reason="entry_target_not_found"), True, "memory_lookup"),
+    (AuipControlDecision(status="invalid", action="engage", work_relation="independent"),
+        True, "memory_lookup"),
+    (AuipControlDecision(status="ok", action="none", app_session_id="late-focus",
+        work_relation="subsumed"), True, "memory_lookup"),
+    (AuipControlDecision(status="ok", action="step", app_session_id="late-focus",
+        instruction="move right", work_relation="subsumed"), True, "memory_lookup"),
+    (AuipControlDecision(status="ok", action="launch", timing="after_work",
+        work_relation="independent"), False, "memory_lookup"),
+    (AuipControlDecision(status="ok", action="engage", timing="after_work",
+        work_relation="independent"), True, "auip_rejected"),
+], ids=["missing-independent-target", "invalid-engage", "late-focus-chat", "late-focus-step",
+        "after-work-no-planner", "after-work-with-planner"])
+async def test_only_an_entry_handled_by_ingress_displaces_lookup(
+        entry_host, tmp_path, monkeypatch, decision, planner, expected):
+    from test_memory_direct_lookup import wire_memory
+    from test_memory_explicit_lookup import proposed
+
+    context, state, *_ = entry_host
+    # The turn entered without focus. The later capture can see a different app.
+    def capture(*, active_required=False, **_kwargs):
+        return None if active_required else decision
+
+    monkeypatch.setattr(context.manager.auip_decider, "capture", capture)
+    if planner:
+        context.manager.work_planner = AsyncMock(side_effect=AssertionError("unexpected Work"))
+
+    async def role(messages, **_kwargs):
+        frame = json.loads(messages[-1]["content"])
+        state.frames.append(frame)
+        if frame["source_kind"] == "user":
+            return proposed(inline=planner)
+        return "確認したわ。"
+
+    context.manager.query = role
+    service = await wire_memory(context, tmp_path, monkeypatch, semantic=True)
+    lookup = AsyncMock(wraps=service.lookup_for_session)
+    monkeypatch.setattr(service, "lookup_for_session", lookup)
+    try:
+        await context.handler.send_text("我之前说过喜欢什么饮料？", session_id=context.session_id,
+            turn_id="recall")
+        await context.finish()
+        receipt = context.manager.ingresses[context.session_id].receipts["recall"]
+        assert receipt["state"] == expected
+        if expected == "memory_lookup":
+            lookup.assert_awaited_once_with(context.session_id, "抹茶")
+            assert state.frames[-1]["current"]["memory_reference"]["entries"][0]["text"] == "私は抹茶が好きです。"
+        else:
+            lookup.assert_not_awaited()
+        context.manager.auip_router.assert_not_awaited()
+        assert context.host.adapter.calls == 0
+    finally:
+        await service.wait_closed()
 
 
 async def test_interaction_off_skips_entry_query_and_prompt_until_turned_back_on(
@@ -505,7 +614,7 @@ async def test_explicit_browser_url_does_not_wait_for_inactive_app_capture(
 
 
 @pytest.mark.parametrize("focused", [False, True])
-async def test_catalog_discovery_cannot_delay_the_role_request(streaming_role, monkeypatch, focused):
+async def test_catalog_discovery_cannot_delay_the_role_request(streaming_role, monkeypatch, focused, auip_enabled):
     import threading
     from server.cooperative_chat_ingress import CooperativeChatManager
     from server.handlers.chat_handler import ChatHandler
@@ -570,7 +679,10 @@ async def test_catalog_discovery_cannot_delay_the_role_request(streaming_role, m
         await loop.close()
 
 
-async def test_inactive_capture_does_not_gate_shared_first_sentence(streaming_role, monkeypatch):
+@pytest.mark.parametrize("inline", [False, True])
+@pytest.mark.parametrize("lookup_enabled", [False, True])
+async def test_inactive_capture_does_not_gate_shared_first_sentence(
+        streaming_role, monkeypatch, lookup_enabled, inline):
     from server.handlers.chat_handler import ChatHandler
     monkeypatch.setattr("server.chat_role_delivery.sm.get_current_session_id", lambda:"A")
     monkeypatch.setattr(ChatHandler, "_turn_allows_visible_emit", AsyncMock(return_value=True))
@@ -581,24 +693,35 @@ async def test_inactive_capture_does_not_gate_shared_first_sentence(streaming_ro
         await finish_capture.wait()
         return None
     task = asyncio.create_task(capture())
-    async def query(_messages, *, on_text=None):
-        raw = '{"action":null,"say":"少し休もうか。ゆっくり話して。"}'
-        prefix = '{"action":null,"say":"'
-        await on_text(prefix)
+    async def query(messages, *, on_text=None):
+        frame = json.loads(messages[-1]["content"])
+        assert ("memory_lookup" in frame.get("available_read_operations", [])) == lookup_enabled
+        prefix, suffix = ("", "") if inline else ('{"action":null,"say":"', '"}')
+        if prefix:
+            await on_text(prefix)
         assert not release.is_set() and host.queue.empty()
         await on_text("少し休もうか")
+        assert any(method == Method.CHAT_TOKEN and payload["token"] == "少し休もうか"
+            for method, payload in host.emitted)
         assert not release.is_set() and host.queue.empty()
         await on_text("。")
         assert release.is_set() and host.queue.qsize() == 1
-        await on_text('ゆっくり話して。"}')
+        await on_text("ゆっくり話して。" + suffix)
         assert host.queue.qsize() >= 1
         assert not task.done()
-        return raw
+        return prefix + "少し休もうか。ゆっくり話して。" + suffix
     loop = role_loop(query, host.delivery)
+    loop.work_proposals_only = inline
+    if lookup_enabled:
+        loop.memory_lookup = AsyncMock(side_effect=AssertionError("ordinary chat must not read"))
+        loop.memory_lookup_validate = AsyncMock()
+        loop.memory_lookup_delivery = AsyncMock()
     try:
-        result = await loop.submit("今日は疲れた。", turn_id="reply", auip_entry={
-            "prompt":"既存の起動候補はあります。", "pending":task, "release":release, "owns":lambda _:False})
+        result = await asyncio.wait_for(loop.submit("今日は疲れた。", turn_id="reply", auip_entry={
+            "prompt":"既存の起動候補はあります。", "pending":task, "release":release, "owns":lambda _:False}), 3)
         assert result["state"] == "no_action" and not task.done()
+        if lookup_enabled:
+            loop.memory_lookup.assert_not_awaited()
         assert host.queue.qsize() == 2
         assert not loop._foreground.locked()
     finally:

@@ -86,7 +86,7 @@ async def test_current_work_follows_only_the_authorized_recovery_attempt(
 
 
 @pytest.mark.parametrize("valid", [True, False])
-async def test_input_bound_result_accepts_only_its_recovery_successor(tmp_path, valid):
+async def test_input_bound_result_accepts_only_its_recovery_successor(tmp_path, valid, auip_enabled):
     store = WorkLedgerStore(tmp_path / "work.sqlite3")
     attention = AttentionRequestCoordinator()
     try:

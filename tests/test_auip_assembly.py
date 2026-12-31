@@ -43,6 +43,7 @@ MANIFEST = {
 }
 
 
+@patch("config.settings.AUIP_INTERACTION_ENABLED", True)
 def test_compact_choice_initial_state_and_b2_candidates_share_one_revision() -> None:
     async def scenario() -> None:
         runtime = AuipRuntime(role_branch_mode="b2")
@@ -118,6 +119,7 @@ def test_compact_choice_initial_state_and_b2_candidates_share_one_revision() -> 
     asyncio.run(scenario())
 
 
+@patch("config.settings.AUIP_INTERACTION_ENABLED", True)
 def test_specialist_action_receipt_and_branch_capsule_cross_the_real_boundaries() -> None:
     async def scenario() -> None:
         runtime = AuipRuntime()
@@ -220,6 +222,7 @@ def test_specialist_action_receipt_and_branch_capsule_cross_the_real_boundaries(
     asyncio.run(scenario())
 
 
+@patch("config.settings.AUIP_INTERACTION_ENABLED", True)
 def test_natural_gomoku_step_reaches_an_accepted_receipt_and_new_revision() -> None:
     async def scenario() -> None:
         runtime = AuipRuntime()
@@ -353,6 +356,7 @@ def test_natural_gomoku_step_reaches_an_accepted_receipt_and_new_revision() -> N
     asyncio.run(scenario())
 
 
+@patch("config.settings.AUIP_INTERACTION_ENABLED", True)
 def test_user_move_then_explicit_chat_strategy_replaces_private_auto_proposal() -> None:
     async def scenario() -> None:
         runtime = AuipRuntime()
@@ -485,6 +489,7 @@ def test_user_move_then_explicit_chat_strategy_replaces_private_auto_proposal() 
     asyncio.run(scenario())
 
 
+@patch("config.settings.AUIP_INTERACTION_ENABLED", True)
 def test_rejected_app_receipt_reaches_role_narration_without_becoming_action_truth() -> None:
     async def scenario() -> None:
         runtime = AuipRuntime()
