@@ -996,7 +996,9 @@ class HostMemoryService:
         access = self._access(context)
         deadline = deadline_now() + self.config.explicit_lookup_timeout_s
         ranked = ()
-        if "query" in action:
+        if action is None and not (user_requested and evidence.pack.deferred_group):
+            raise MemoryRequestError("invalid_request")
+        if action is not None and "query" in action and not (user_requested and evidence.pack.deferred_group):
             ranked = await self._query.run(lambda:self._source_lookup.search_originals(access, action["query"]),
                 timeout=self._remaining(deadline))
         counter = self._reply_token_count or estimate_reply_tokens

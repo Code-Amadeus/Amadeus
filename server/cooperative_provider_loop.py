@@ -1172,7 +1172,7 @@ class CooperativeProviderLoop:
                       browser_context=None, visual_context=None, on_text=None,
                       turn_history=None, auip_context=None, auip_entry=None,
                       role_reference="", memory_reference=None, hybrid_head_enabled=False,
-                      history_guard=None, lookup_time=None, scoped_readback=False):
+                      history_guard=None, lookup_time=None, scoped_readback=False, compact_lookup=False):
         # Idle discovery runs alongside Chat. A focused app already has its own context.
         lookup_available = (event["source"] == "user" and self.memory_lookup is not None
             and self.memory_lookup_validate is not None and self.memory_lookup_delivery is not None
@@ -1430,8 +1430,13 @@ class CooperativeProviderLoop:
             from server.memory_answer_time_view import answer_time_view
 
             frame = {**frame, "current": answer_time_view(event, lookup_time)}
+        serialized = json.dumps(frame, ensure_ascii=False)
+        if compact_lookup:
+            ref = frame["current"]["memory_reference"]
+            expanded = json.dumps(ref, ensure_ascii=False)
+            serialized = serialized.replace(expanded, json.dumps(ref, ensure_ascii=False, separators=(",", ":")), 1)
         messages = [{"role":"system", "content":system},
-            {"role":"user", "content":json.dumps(frame, ensure_ascii=False)}]
+            {"role":"user", "content":serialized}]
         query_on_text = on_text
         if auip_entry is not None and self._query_streams:
             async def query_on_text(delta):
@@ -1941,12 +1946,16 @@ class CooperativeProviderLoop:
         # final validity/registration boundary.
         readback = {"scoped_readback":True} if choose_originals else {}
         value = await self._decide(event, lookup_time=(evidence.pack.answer_time
-            if mixed and evidence.pack is not None else None), **readback)
+            if mixed and evidence.pack is not None else None),
+            compact_lookup=bool(mixed and evidence.pack is not None and evidence.pack.compact), **readback)
         live()
         say = value["say"]
         if followup_allowed:
             say, action = _lookup_answer(say, evidence.payload, allow_read=True)
-            if action is not None:
+            # A completed explicit selection may already request a second
+            # group. None denotes that sealed request, never a role query.
+            if action is not None or (choose_originals and evidence.pack is not None
+                                      and evidence.pack.deferred_group):
                 try:
                     self._require_history_guard(guard)
                     updated = await self.memory_lookup_followup(
